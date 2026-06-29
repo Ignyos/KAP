@@ -239,8 +239,8 @@ Instructions:
 4) Keep language factual, concise, and user-facing.
 5) Do not invent features or fixes not present in the diff.
 6) Preserve existing formatting conventions in RELEASE_NOTES.md.
-
-Return only the updated RELEASE_NOTES.md content.
+7) Do not preserve previous RELEASE_NOTES.md content, only new content is preserved
+8) Do not output to the console, only update the RELEASE_NOTES.md file
 "@
 
   if ($WhatIfMode) {
