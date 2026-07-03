@@ -55,12 +55,6 @@ try {
 
   Invoke-Git -Args @('add', '-A')
 
-  $staged = Invoke-Git -Args @('diff', '--cached', '--name-only') -CaptureOutput
-  if ([string]::IsNullOrWhiteSpace($staged)) {
-    Write-Host 'No staged changes to commit. Nothing to publish.' -ForegroundColor Yellow
-    return
-  }
-
   Invoke-Git -Args @('commit', '-m', $CommitMessage)
 
   if ($NoPush) {
