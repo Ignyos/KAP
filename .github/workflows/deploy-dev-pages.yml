@@ -13,15 +13,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build docs output
+      # build.ps1 outputs deployable static files to ./docs in this repository.
+      - name: "Build static site output (source: ./docs)"
         shell: pwsh
         run: ./build.ps1
 
-      - name: Set dev CNAME in publish output
+      - name: "Set dev CNAME in source output (./docs/CNAME)"
         shell: pwsh
         run: Set-Content -LiteralPath ./docs/CNAME -Value 'kap-dev.ignyos.com' -NoNewline
 
-      - name: Publish to external dev host repository
+      # publish_dir is local source (KAP repo). Destination is root of the external repo
+      # because destination_dir is intentionally omitted.
+      - name: Publish source ./docs to KAP-dev repo root
         uses: peaceiris/actions-gh-pages@v4
         with:
           personal_token: ${{ secrets.DEV_PAGES_TOKEN }}
