@@ -13,8 +13,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # build.ps1 outputs deployable static files to ./docs in this repository.
-      - name: "Build static site output (source: ./docs)"
+      # build.ps1 validates that ./docs exists and is ready for deployment.
+      - name: "Validate deployment source (./docs)"
         shell: pwsh
         run: ./build.ps1
 
