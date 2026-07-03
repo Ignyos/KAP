@@ -28,7 +28,7 @@ This release expands recipe step editing so each step can include linked ingredi
 
 ## Installation
 1. Clone or pull the latest code from the repository.
-2. Open `src/index.html` or `docs/index.html` in a web browser.
+2. Open `docs/index.html` in a web browser.
 
 ## Requirements
 - Modern web browser with ES5 JavaScript support.

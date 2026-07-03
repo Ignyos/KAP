@@ -63,7 +63,7 @@ Brief summary of what this release focuses on (1-2 sentences).
 
 **From raw diff:**
 ```
-+++ b/src/Playlist/MainWindow.xaml
++++ b/docs/Playlist/MainWindow.xaml
 Added Settings_Click handler
 ```
 

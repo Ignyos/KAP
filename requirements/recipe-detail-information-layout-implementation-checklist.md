@@ -15,9 +15,9 @@ Rework the recipe detail view so Versions, Description, and Tags use a new conso
 - [x] Versions section controls currently shown in the header row (version select and add version) should move into the expanded Versions body.
 
 ## Current Implementation Anchor
-- [x] Recipe detail UI is currently controlled in `src/features/recipes/recipes-page.js`.
+- [x] Recipe detail UI is currently controlled in `docs/features/recipes/recipes-page.js`.
 - [x] Versions, Description, and Tags currently use separate accordion visibility/state keys.
-- [x] No existing recipe Information fields were found in `src/**/*.js` for Prep Time, Cook Time, Additional Time, Total Time, Servings, or Yield.
+- [x] No existing recipe Information fields were found in `docs/**/*.js` for Prep Time, Cook Time, Additional Time, Total Time, Servings, or Yield.
 
 ## Phased Execution Order
 
@@ -133,9 +133,9 @@ Exit criteria:
 - [ ] Empty-state display policy for unset Information fields is finalized.
 
 ## Implementation Surface Checklist
-- [x] `src/features/recipes/recipes-page.js`: replace current section state/rendering with the new layout contract.
-- [ ] `src/ui/ui.js`: add reusable UI helpers only if the new selector/body pattern should be shared.
-- [x] `src/styles.css`: add layout/styling for the selector row and Information grid using the current theme.
+- [x] `docs/features/recipes/recipes-page.js`: replace current section state/rendering with the new layout contract.
+- [ ] `docs/ui/ui.js`: add reusable UI helpers only if the new selector/body pattern should be shared.
+- [x] `docs/styles.css`: add layout/styling for the selector row and Information grid using the current theme.
 - [x] Recipe data/service modules: add recipe-level Information persistence fields and update read/write paths.
 - [x] Import/export flow: include recipe-level Information fields where recipe metadata is exported/imported.
 

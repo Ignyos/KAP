@@ -23,7 +23,7 @@ This pattern is suitable for:
   index.html                      — Single HTML page with templates
   styles.css                      — Global styles
   
-/src
+/docs
   main.js                         — App entry point
   app-init.js                     — Bootstrap and wiring
   shared/
@@ -104,7 +104,7 @@ Example fragment file:
 Example loader:
 
 ```javascript
-// In src/ui/template-loader.js
+// In docs/ui/template-loader.js
 async function LoadTemplateFragments(paths) {
   for (const path of paths) {
     const response = await fetch(path, { cache: 'no-cache' });
@@ -132,7 +132,7 @@ window.LoadTemplateFragments = LoadTemplateFragments;
 Example startup usage:
 
 ```javascript
-// In src/main.js
+// In docs/main.js
 document.addEventListener('DOMContentLoaded', async () => {
   try {
     await LoadTemplateFragments([
@@ -397,29 +397,29 @@ await state.load();
   </div>
   
   <!-- Scripts in order: shared dependencies first, then features, then init -->
-  <script src="/src/shared/constants.js"></script>
-  <script src="/src/shared/ids.js"></script>
-  <script src="/src/shared/events.js"></script>
+  <script src="/docs/shared/constants.js"></script>
+  <script src="/docs/shared/ids.js"></script>
+  <script src="/docs/shared/events.js"></script>
   
-  <script src="/src/ui/ui.js"></script>
+  <script src="/docs/ui/ui.js"></script>
   
-  <script src="/src/data/db.js"></script>
-  <script src="/src/data/stores.js"></script>
-  <script src="/src/data/mappers.js"></script>
+  <script src="/docs/data/db.js"></script>
+  <script src="/docs/data/stores.js"></script>
+  <script src="/docs/data/mappers.js"></script>
   
-  <script src="/src/domain/entities.js"></script>
-  <script src="/src/domain/validators.js"></script>
+  <script src="/docs/domain/entities.js"></script>
+  <script src="/docs/domain/validators.js"></script>
   
-  <script src="/src/features/lists/lists-service.js"></script>
-  <script src="/src/features/lists/lists-page.js"></script>
+  <script src="/docs/features/lists/lists-service.js"></script>
+  <script src="/docs/features/lists/lists-page.js"></script>
   
-  <script src="/src/app/app-init.js"></script>
-  <script src="/src/main.js"></script>
+  <script src="/docs/app/app-init.js"></script>
+  <script src="/docs/main.js"></script>
 </body>
 </html>
 ```
 
-### In `src/main.js`:
+### In `docs/main.js`:
 
 ```javascript
 // Entry point
@@ -432,7 +432,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 ```
 
-### In `src/app/app-init.js`:
+### In `docs/app/app-init.js`:
 
 ```javascript
 const AppInit = {
@@ -456,7 +456,7 @@ const AppInit = {
 ### Opening the Database
 
 ```javascript
-// In src/data/db.js
+// In docs/data/db.js
 const DB = {
   instance: null,
   
@@ -515,7 +515,7 @@ Test business logic independently of UI and persistence:
 
 ```javascript
 // Test file: tests/validators.test.js
-import { validateListName, validateItemQuantity } from '../src/domain/validators.js';
+import { validateListName, validateItemQuantity } from '../docs/domain/validators.js';
 
 describe('Validators', () => {
   test('validateListName accepts non-empty strings', () => {

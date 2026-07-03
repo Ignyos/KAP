@@ -30,7 +30,7 @@
 ## Folder Structure (Vanilla JS)
 
 ```text
-/src
+/docs
   index.html                      — Single HTML page with global templates
   styles.css                      — Global stylesheet
   /templates
@@ -169,7 +169,7 @@ async function initListsPage() {
 - Runtime: Browser only
 - Database: IndexedDB with a centralized DB wrapper module
 - No build step, no bundler, no module syntax — all scripts loaded via `<script>` tags in order
-- Repository layout rule: All application source files are under `/src`; deployment pipeline outputs static site artifacts to `/docs`
+- Repository layout rule: All application source files are under `/docs`
 
 ### UI Architecture
 - Three-layer approach: Templates + `ui.js` interface + Feature scripts
