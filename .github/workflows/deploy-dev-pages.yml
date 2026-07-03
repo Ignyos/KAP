@@ -1,0 +1,29 @@
+name: Deploy Dev Site
+
+on:
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+
+jobs:
+  deploy-dev:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build docs output
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Publish to external dev host repository
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          personal_token: ${{ secrets.DEV_PAGES_TOKEN }}
+          external_repository: ${{ secrets.DEV_PAGES_REPO }}
+          publish_branch: main
+          publish_dir: ./docs
+          destination_dir: docs
+          cname: kap-dev.ignyos.com
+          force_orphan: true

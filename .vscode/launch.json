@@ -21,6 +21,27 @@
       "request": "launch",
       "script": "${workspaceFolder}/release.ps1",
       "args": []
+    },
+    {
+      "name": "Dev Publish (Build+Commit+Push)",
+      "type": "PowerShell",
+      "request": "launch",
+      "script": "${workspaceFolder}/dev-publish.ps1",
+      "args": [
+        "-RequiredBranch",
+        "dev"
+      ]
+    },
+    {
+      "name": "Dev Publish (Build+Commit, No Push)",
+      "type": "PowerShell",
+      "request": "launch",
+      "script": "${workspaceFolder}/dev-publish.ps1",
+      "args": [
+        "-RequiredBranch",
+        "dev",
+        "-NoPush"
+      ]
     }
   ]
 }
