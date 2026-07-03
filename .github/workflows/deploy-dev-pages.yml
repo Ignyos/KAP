@@ -24,6 +24,5 @@ jobs:
           external_repository: ${{ secrets.DEV_PAGES_REPO }}
           publish_branch: main
           publish_dir: ./docs
-          destination_dir: docs
           cname: kap-dev.ignyos.com
           force_orphan: true
