@@ -17,6 +17,10 @@ jobs:
         shell: pwsh
         run: ./build.ps1
 
+      - name: Set dev CNAME in publish output
+        shell: pwsh
+        run: Set-Content -LiteralPath ./docs/CNAME -Value 'kap-dev.ignyos.com' -NoNewline
+
       - name: Publish to external dev host repository
         uses: peaceiris/actions-gh-pages@v4
         with:
@@ -24,5 +28,4 @@ jobs:
           external_repository: ${{ secrets.DEV_PAGES_REPO }}
           publish_branch: main
           publish_dir: ./docs
-          cname: kap-dev.ignyos.com
           force_orphan: true
