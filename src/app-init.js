@@ -1,6 +1,11 @@
 var AppInit = {
   isDevHost: function () {
-    return String(window.location && window.location.hostname || '').toLowerCase() === 'kap-dev.ignyos.com';
+    var hostname = String(window.location && window.location.hostname || '').toLowerCase();
+    hostname = hostname.replace(/\.$/, '');
+    if (hostname.indexOf('www.') === 0) {
+      hostname = hostname.slice(4);
+    }
+    return hostname === 'kap-dev.ignyos.com';
   },
   applyDevHostGuards: function () {
     if (!AppInit.isDevHost()) {
