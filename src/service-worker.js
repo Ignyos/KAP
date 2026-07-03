@@ -1,4 +1,4 @@
-var CACHE_NAME = 'kap-app-v2026-04-13-pwa-1';
+var CACHE_NAME = 'kap-app-v2026-07-03-dev-banner-1';
 var APP_SHELL = [
   './',
   './index.html',
