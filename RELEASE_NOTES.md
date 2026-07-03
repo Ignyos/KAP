@@ -1,30 +1,25 @@
-# Release v2026-06-29-22-08
+# Release v2026-07-03-21-25
 
 ## Overview
-This release expands recipe step editing so each step can include linked ingredients and an optional timer, and it improves quantity entry and display for fractional values. It also updates recipe detail labels and step presentation to make recipe workflows easier to scan.
+This release moves the app and deployment workflow to a docs-first model and adds safeguards for the developer preview host. It also adds planning documentation for upcoming Google Drive sync work.
 
 ## New Features
-- **Step Editor Modal**: Adds a dedicated Add Step and Edit Step modal with step text, ingredient multi-select, optional timer toggle, hour/minute/second duration inputs, and optional timer label.
-- **Step Ingredient Linking**: Lets each recipe step link to one or more recipe ingredients so step context can stay tied to ingredient usage.
-- **Step Timer Support**: Lets each step store one optional timer with second-level precision and a custom label.
-- **Step Metadata Badges**: Shows timer duration and linked ingredient badges directly in the instruction list.
+- **Developer Preview Banner**: Adds a persistent `Developer Preview: kap-dev.ignyos.com` banner when the app runs on the dev host.
+- **Dev Deployment Workflow**: Adds a GitHub Actions workflow that deploys `docs/` content from the `dev` branch to the dedicated dev Pages repository.
+- **Dev Publish Script**: Adds `dev-publish.ps1` and launch profiles to run build, commit, and optional push from the `dev` branch.
 
 ## Improvements
-- **Instruction Workflows**: Uses the new step editor for both latest recipe and version snapshot step add/edit flows.
-- **Quantity Display Readability**: Displays numeric ingredient quantities as fractions or mixed fractions where possible (for example, `1/2` and `1 1/2`).
-- **Quantity Input Guidance**: Adds inline quantity format help in recipe ingredient entry (examples include decimal, fraction, and mixed fraction formats).
-- **Recipe Detail Tabs**: Renames the `Information` tab label to `Info` in recipe details.
-- **Timer Input Visibility**: Improves timer duration input styling so typed values and caret remain visible.
+- **Docs-First Source Layout**: Uses `docs/` as the source of truth and removes the legacy `src/` tree.
+- **Build Validation**: Updates `build.ps1` to validate deployment readiness of `docs/` instead of copying files into it.
+- **Cache Refresh Reliability**: Updates asset version query strings and service worker cache name so new deployments load consistently.
 
 ## Bug Fixes
-- **Mixed Fraction Validation**: Fixes quantity validation so mixed fractions like `1 1/2` are accepted.
-- **Timer Label Layout**: Fixes timer field layout so `Timer Label (Optional)` remains on its own line below duration controls.
+- **Dev Host Indexing Guard**: Applies `robots` metadata (`noindex, nofollow, noarchive`) on `kap-dev.ignyos.com` to prevent search indexing of preview content.
 
 ## Technical Changes
-- Extended recipe instruction persistence and version snapshots to include `ingredientRefs` and `timer` data with normalization and comparison support.
-- Updated recipe import/export handling to round-trip enriched instruction fields and validate timer duration values.
-- Added shared normalization helpers for instruction ingredient references and timer payloads in recipe page and recipe service paths.
-- Added two new requirements documents for step editor and future prepare-mode planning.
+- Updated repository instructions and architecture docs to reflect `docs/` as the development source.
+- Added Google Drive sync requirement, blueprint, decision log, and implementation checklist documents.
+- Added a reusable Google Drive sync requirements template set under `template/google-drive-sync/`.
 
 ## Installation
 1. Clone or pull the latest code from the repository.
@@ -36,7 +31,5 @@ This release expands recipe step editing so each step can include linked ingredi
 
 ## Documentation
 - Release history is available on GitHub Releases: https://github.com/Ignyos/KAP/releases
-- For feature documentation and usage guides, see `application-structure.md`.
-- For recipe feature planning notes, see `recipe-feature-definition.md`.
-- Step editor requirements: `requirements/recipe-step-editor-requirements.md`.
-- Prepare mode requirements draft: `requirements/prepare-recipe-mode-requirements.md`.
+- Architecture and implementation guidance: `application-structure.md` and `VANILLA_JS_APPROACH.md`.
+- Google Drive sync planning docs are under `requirements/` and `template/google-drive-sync/`.
