@@ -45,12 +45,6 @@ try {
     throw "Current branch '$branch' does not match required branch '$RequiredBranch'."
   }
 
-  $workingTreeDiff = Invoke-Git -Args @('status', '--porcelain') -CaptureOutput
-  if ([string]::IsNullOrWhiteSpace($workingTreeDiff)) {
-    Write-Host 'No local changes detected. Nothing to publish.' -ForegroundColor Yellow
-    return
-  }
-
   if (-not $SkipBuild) {
     Write-Host 'Running build script...' -ForegroundColor Cyan
     & (Join-Path $scriptDir 'build.ps1')
