@@ -1,8 +1,7 @@
 (function () {
   var DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
   var DRIVE_UPLOAD_API_BASE = 'https://www.googleapis.com/upload/drive/v3';
-  var DEFAULT_FILE_PREFIX = 'kap-sync';
-  var DEFAULT_ROOT_FOLDER_NAME = 'Ignyos';
+  var DEFAULT_ROOT_FOLDER_NAME = 'IgnyosApps';
 
   function getConfig() {
     var fromAppSettings = window.KaPAppSettings && window.KaPAppSettings.googleDriveSync
@@ -28,8 +27,7 @@
   }
 
   function getAccessToken(context) {
-    var token = context && context.accessToken ? String(context.accessToken).trim() : '';
-    return token;
+    return context && context.accessToken ? String(context.accessToken).trim() : '';
   }
 
   function buildSyncKey(context) {
@@ -37,13 +35,6 @@
     var environment = normalizeSegment(context && context.environment || 'prod');
     var account = normalizeSegment(context && context.accountEmail || 'anonymous');
     return appId + '__' + environment + '__' + account;
-  }
-
-  function buildFileName(context) {
-    var config = getConfig();
-    var prefix = normalizeSegment(config.filePrefix || DEFAULT_FILE_PREFIX) || DEFAULT_FILE_PREFIX;
-    var key = buildSyncKey(context);
-    return prefix + '__' + key + '.json';
   }
 
   function getRootFolderName() {
@@ -62,12 +53,29 @@
     return appId + '-' + environment;
   }
 
-  function buildAppProperties(context) {
-    return {
+  function buildFileName(kind, context, storeName) {
+    var syncKey = buildSyncKey(context);
+    if (kind === 'manifest') {
+      return 'manifest__' + syncKey + '.json';
+    }
+
+    var safeStore = normalizeSegment(storeName || 'unknown');
+    return 'store__' + safeStore + '__' + syncKey + '.json';
+  }
+
+  function buildAppProperties(kind, context, storeName) {
+    var appProperties = {
       kapSyncKey: buildSyncKey(context),
       kapAppId: normalizeSegment(context && context.appId || 'kap'),
-      kapEnvironment: normalizeSegment(context && context.environment || 'prod')
+      kapEnvironment: normalizeSegment(context && context.environment || 'prod'),
+      kapFileKind: kind === 'manifest' ? 'manifest' : 'store'
     };
+
+    if (kind === 'store') {
+      appProperties.kapStoreName = normalizeSegment(storeName || 'unknown');
+    }
+
+    return appProperties;
   }
 
   async function parseJsonResponse(response) {
@@ -83,7 +91,7 @@
     }
   }
 
-  function createUnavailableResult(message) {
+  function createUnavailableReadResult(message) {
     return {
       found: false,
       revision: null,
@@ -94,7 +102,7 @@
     };
   }
 
-  function createWriteUnavailableResult(message) {
+  function createUnavailableWriteResult(message) {
     return {
       ok: false,
       conflict: false,
@@ -116,13 +124,11 @@
   }
 
   async function findFolderByName(name, parentId, accessToken) {
-    var safeName = escapeDriveQueryValue(name);
-    var safeParent = escapeDriveQueryValue(parentId || 'root');
     var queryParts = [
       "trashed = false",
       "mimeType = 'application/vnd.google-apps.folder'",
-      "name = '" + safeName + "'",
-      "'" + safeParent + "' in parents",
+      "name = '" + escapeDriveQueryValue(name) + "'",
+      "'" + escapeDriveQueryValue(parentId || 'root') + "' in parents",
       "'me' in owners"
     ];
     var query = queryParts.join(' and ');
@@ -163,6 +169,7 @@
     var url = DRIVE_API_BASE + '/files'
       + '?fields=' + encodeURIComponent('id,name,modifiedTime')
       + '&supportsAllDrives=false';
+
     var response = await driveRequest(url, {
       method: 'POST',
       headers: {
@@ -202,17 +209,21 @@
     return appFolderId;
   }
 
-  async function findSyncFile(context, accessToken, parentFolderId) {
-    var fileName = buildFileName(context);
-    var appProperties = buildAppProperties(context);
-    var safeParent = escapeDriveQueryValue(parentFolderId || 'root');
+  async function findScopedFile(kind, context, storeName, accessToken, parentFolderId) {
+    var appProperties = buildAppProperties(kind, context, storeName);
     var queryParts = [
       "trashed = false",
-      "name = '" + escapeDriveQueryValue(fileName) + "'",
-      "'" + safeParent + "' in parents",
+      "name = '" + escapeDriveQueryValue(buildFileName(kind, context, storeName)) + "'",
+      "'" + escapeDriveQueryValue(parentFolderId || 'root') + "' in parents",
       "'me' in owners",
-      "appProperties has { key='kapSyncKey' and value='" + escapeDriveQueryValue(appProperties.kapSyncKey) + "' }"
+      "appProperties has { key='kapSyncKey' and value='" + escapeDriveQueryValue(appProperties.kapSyncKey) + "' }",
+      "appProperties has { key='kapFileKind' and value='" + escapeDriveQueryValue(appProperties.kapFileKind) + "' }"
     ];
+
+    if (kind === 'store') {
+      queryParts.push("appProperties has { key='kapStoreName' and value='" + escapeDriveQueryValue(appProperties.kapStoreName) + "' }");
+    }
+
     var query = queryParts.join(' and ');
     var url = DRIVE_API_BASE + '/files'
       + '?q=' + encodeURIComponent(query)
@@ -232,23 +243,20 @@
       var errorPayload = await parseJsonResponse(response);
       var reason = errorPayload && errorPayload.error && errorPayload.error.message
         ? String(errorPayload.error.message)
-        : 'Unable to query Google Drive.';
+        : 'Unable to query Google Drive files.';
       throw new Error(reason);
     }
 
     var body = await parseJsonResponse(response);
     var files = body && Array.isArray(body.files) ? body.files : [];
-    if (!files.length) {
-      return null;
-    }
-
-    return files[0];
+    return files.length ? files[0] : null;
   }
 
-  async function readDriveFileContent(fileId, accessToken) {
+  async function readDriveFileJson(fileId, accessToken) {
     var url = DRIVE_API_BASE + '/files/' + encodeURIComponent(fileId)
       + '?alt=media'
       + '&supportsAllDrives=false';
+
     var response = await driveRequest(url, {
       method: 'GET'
     }, accessToken);
@@ -274,29 +282,27 @@
   }
 
   function buildMultipartBody(metadata, payload, boundary) {
-    var metadataJson = JSON.stringify(metadata);
-    var payloadJson = JSON.stringify(payload);
     return [
       '--' + boundary,
       'Content-Type: application/json; charset=UTF-8',
       '',
-      metadataJson,
+      JSON.stringify(metadata),
       '--' + boundary,
       'Content-Type: application/json; charset=UTF-8',
       '',
-      payloadJson,
+      JSON.stringify(payload),
       '--' + boundary + '--',
       ''
     ].join('\r\n');
   }
 
-  async function upsertDriveFile(context, existingFile, payload, accessToken, parentFolderId) {
-    var appProperties = buildAppProperties(context);
+  async function upsertScopedFile(kind, context, storeName, existingFile, payload, accessToken, parentFolderId) {
     var metadata = {
-      name: buildFileName(context),
+      name: buildFileName(kind, context, storeName),
       mimeType: 'application/json',
-      appProperties: appProperties
+      appProperties: buildAppProperties(kind, context, storeName)
     };
+
     if (!existingFile && parentFolderId) {
       metadata.parents = [String(parentFolderId)];
     }
@@ -331,46 +337,55 @@
     return parseJsonResponse(response);
   }
 
-  function getMode() {
-    return 'google-drive';
+  function normalizeFileRevision(file) {
+    if (!file) {
+      return null;
+    }
+
+    return file.version || file.headRevisionId || null;
   }
 
-  async function readPayload(context) {
+  async function readManifest(context) {
     var accessToken = getAccessToken(context);
     if (!accessToken) {
-      return createUnavailableResult('Google authentication is required before syncing.');
+      return createUnavailableReadResult('Google authentication is required before syncing.');
     }
 
     try {
       var parentFolderId = await ensureAppNamespaceFolder(context, accessToken);
-      var file = await findSyncFile(context, accessToken, parentFolderId);
+      var file = await findScopedFile('manifest', context, null, accessToken, parentFolderId);
       if (!file || !file.id) {
         return {
           found: false,
           revision: null,
-          payload: null,
+          manifest: null,
           updatedAt: null
         };
       }
 
-      var payload = await readDriveFileContent(file.id, accessToken);
+      var manifest = await readDriveFileJson(file.id, accessToken);
       return {
         found: true,
-        revision: file.version || file.headRevisionId || null,
-        payload: payload ? clone(payload) : null,
+        revision: normalizeFileRevision(file),
+        manifest: manifest ? clone(manifest) : null,
         updatedAt: file.modifiedTime || null
       };
     } catch (error) {
-      return createUnavailableResult(error && error.message
-        ? String(error.message)
-        : 'Google Drive sync is temporarily unavailable.');
+      return {
+        found: false,
+        revision: null,
+        manifest: null,
+        updatedAt: null,
+        unavailable: true,
+        message: error && error.message ? String(error.message) : 'Google Drive sync is temporarily unavailable.'
+      };
     }
   }
 
-  async function writePayload(context, payload, options) {
+  async function writeManifest(context, manifest, options) {
     var accessToken = getAccessToken(context);
     if (!accessToken) {
-      return createWriteUnavailableResult('Google authentication is required before syncing.');
+      return createUnavailableWriteResult('Google authentication is required before syncing.');
     }
 
     var writeOptions = options && typeof options === 'object' ? options : {};
@@ -380,12 +395,11 @@
 
     try {
       var parentFolderId = await ensureAppNamespaceFolder(context, accessToken);
-      var existingFile = await findSyncFile(context, accessToken, parentFolderId);
-      var currentRevision = existingFile && (existingFile.version || existingFile.headRevisionId)
-        ? String(existingFile.version || existingFile.headRevisionId)
-        : null;
+      var existingFile = await findScopedFile('manifest', context, null, accessToken, parentFolderId);
+      var currentRevision = normalizeFileRevision(existingFile);
+      var currentRevisionText = currentRevision == null ? null : String(currentRevision);
 
-      if (expectedRevision !== currentRevision) {
+      if (expectedRevision !== currentRevisionText) {
         return {
           ok: false,
           conflict: true,
@@ -394,29 +408,278 @@
         };
       }
 
-      var writeMeta = await upsertDriveFile(context, existingFile, payload, accessToken, parentFolderId);
-      var nextRevision = writeMeta && (writeMeta.version || writeMeta.headRevisionId)
-        ? String(writeMeta.version || writeMeta.headRevisionId)
-        : null;
-      var updatedAt = writeMeta && writeMeta.modifiedTime
-        ? String(writeMeta.modifiedTime)
-        : new Date().toISOString();
-
+      var writeMeta = await upsertScopedFile('manifest', context, null, existingFile, manifest, accessToken, parentFolderId);
       return {
         ok: true,
         conflict: false,
-        revision: nextRevision,
-        updatedAt: updatedAt
+        revision: normalizeFileRevision(writeMeta),
+        updatedAt: writeMeta && writeMeta.modifiedTime ? String(writeMeta.modifiedTime) : new Date().toISOString()
       };
     } catch (error) {
-      return createWriteUnavailableResult(error && error.message
+      return createUnavailableWriteResult(error && error.message
         ? String(error.message)
         : 'Google Drive sync is temporarily unavailable.');
     }
   }
 
+  async function readStore(context, storeName) {
+    var accessToken = getAccessToken(context);
+    if (!accessToken) {
+      return {
+        found: false,
+        revision: null,
+        records: null,
+        updatedAt: null,
+        unavailable: true,
+        message: 'Google authentication is required before syncing.'
+      };
+    }
+
+    try {
+      var parentFolderId = await ensureAppNamespaceFolder(context, accessToken);
+      var file = await findScopedFile('store', context, storeName, accessToken, parentFolderId);
+      if (!file || !file.id) {
+        return {
+          found: false,
+          revision: null,
+          records: null,
+          updatedAt: null
+        };
+      }
+
+      var payload = await readDriveFileJson(file.id, accessToken);
+      var records = Array.isArray(payload)
+        ? payload
+        : (payload && Array.isArray(payload.records) ? payload.records : []);
+
+      return {
+        found: true,
+        revision: normalizeFileRevision(file),
+        records: clone(records),
+        updatedAt: file.modifiedTime || null
+      };
+    } catch (error) {
+      return {
+        found: false,
+        revision: null,
+        records: null,
+        updatedAt: null,
+        unavailable: true,
+        message: error && error.message ? String(error.message) : 'Google Drive sync is temporarily unavailable.'
+      };
+    }
+  }
+
+  async function writeStore(context, storeName, records, options) {
+    var accessToken = getAccessToken(context);
+    if (!accessToken) {
+      return createUnavailableWriteResult('Google authentication is required before syncing.');
+    }
+
+    var writeOptions = options && typeof options === 'object' ? options : {};
+    var expectedRevision = writeOptions.expectedRevision == null
+      ? null
+      : String(writeOptions.expectedRevision);
+
+    try {
+      var parentFolderId = await ensureAppNamespaceFolder(context, accessToken);
+      var existingFile = await findScopedFile('store', context, storeName, accessToken, parentFolderId);
+      var currentRevision = normalizeFileRevision(existingFile);
+      var currentRevisionText = currentRevision == null ? null : String(currentRevision);
+
+      if (expectedRevision !== currentRevisionText) {
+        return {
+          ok: false,
+          conflict: true,
+          revision: currentRevision,
+          message: 'Remote revision changed before write completed.'
+        };
+      }
+
+      var payload = {
+        store: String(storeName || ''),
+        updatedAt: new Date().toISOString(),
+        records: Array.isArray(records) ? clone(records) : []
+      };
+
+      var writeMeta = await upsertScopedFile('store', context, storeName, existingFile, payload, accessToken, parentFolderId);
+      return {
+        ok: true,
+        conflict: false,
+        revision: normalizeFileRevision(writeMeta),
+        updatedAt: writeMeta && writeMeta.modifiedTime ? String(writeMeta.modifiedTime) : new Date().toISOString()
+      };
+    } catch (error) {
+      return createUnavailableWriteResult(error && error.message
+        ? String(error.message)
+        : 'Google Drive sync is temporarily unavailable.');
+    }
+  }
+
+  function getMode() {
+    return 'google-drive';
+  }
+
+  async function readPayload(context) {
+    var manifestResult = await readManifest(context);
+    if (manifestResult && manifestResult.unavailable === true) {
+      return {
+        found: false,
+        revision: null,
+        payload: null,
+        updatedAt: null,
+        unavailable: true,
+        message: manifestResult.message || 'Google Drive sync is temporarily unavailable.'
+      };
+    }
+
+    if (!manifestResult || manifestResult.found !== true || !manifestResult.manifest) {
+      return {
+        found: false,
+        revision: null,
+        payload: null,
+        updatedAt: null
+      };
+    }
+
+    var manifest = manifestResult.manifest;
+    var storesMeta = manifest.storesMeta && typeof manifest.storesMeta === 'object' ? manifest.storesMeta : {};
+    var stores = {};
+    var storeNames = Object.keys(storesMeta);
+
+    for (var i = 0; i < storeNames.length; i++) {
+      var storeName = storeNames[i];
+      var storeResult = await readStore(context, storeName);
+      if (storeResult && storeResult.unavailable === true) {
+        return {
+          found: false,
+          revision: null,
+          payload: null,
+          updatedAt: null,
+          unavailable: true,
+          message: storeResult.message || 'Google Drive sync is temporarily unavailable.'
+        };
+      }
+
+      stores[storeName] = Array.isArray(storeResult && storeResult.records) ? storeResult.records : [];
+    }
+
+    return {
+      found: true,
+      revision: manifestResult.revision || null,
+      updatedAt: manifestResult.updatedAt || null,
+      payload: {
+        schemaVersion: manifest.schemaVersion || 1,
+        appId: manifest.appId || normalizeSegment(context && context.appId || 'kap'),
+        environment: manifest.environment || normalizeSegment(context && context.environment || 'prod'),
+        generatedAt: manifest.generatedAt || null,
+        checkpoint: manifest.checkpoint || null,
+        storesMeta: storesMeta,
+        stores: stores,
+        tombstones: Array.isArray(manifest.tombstones) ? manifest.tombstones : []
+      }
+    };
+  }
+
+  async function writePayload(context, payload, options) {
+    var writeOptions = options && typeof options === 'object' ? options : {};
+    var expectedRevision = writeOptions.expectedRevision == null ? null : String(writeOptions.expectedRevision);
+    var storesMeta = payload && payload.storesMeta && typeof payload.storesMeta === 'object' ? payload.storesMeta : {};
+    var stores = payload && payload.stores && typeof payload.stores === 'object' ? payload.stores : {};
+
+    var remoteManifest = await readManifest(context);
+    if (remoteManifest && remoteManifest.unavailable === true) {
+      return createUnavailableWriteResult(remoteManifest.message || 'Google Drive sync is temporarily unavailable.');
+    }
+
+    var manifestRevision = remoteManifest && remoteManifest.revision != null ? String(remoteManifest.revision) : null;
+    if (expectedRevision !== manifestRevision) {
+      return {
+        ok: false,
+        conflict: true,
+        revision: manifestRevision,
+        message: 'Remote revision changed before write completed.'
+      };
+    }
+
+    var nextManifest = remoteManifest && remoteManifest.manifest && typeof remoteManifest.manifest === 'object'
+      ? clone(remoteManifest.manifest)
+      : {
+        schemaVersion: 1,
+        appId: normalizeSegment(context && context.appId || 'kap'),
+        environment: normalizeSegment(context && context.environment || 'prod'),
+        generatedAt: null,
+        checkpoint: {},
+        storesMeta: {},
+        tombstones: []
+      };
+
+    var storeNames = Object.keys(storesMeta);
+    for (var i = 0; i < storeNames.length; i++) {
+      var storeName = storeNames[i];
+      var currentMeta = nextManifest.storesMeta && nextManifest.storesMeta[storeName]
+        ? nextManifest.storesMeta[storeName]
+        : {};
+      var writeStoreResult = await writeStore(context, storeName, stores[storeName] || [], {
+        expectedRevision: currentMeta.cloudRevision == null ? null : String(currentMeta.cloudRevision)
+      });
+
+      if (!writeStoreResult || writeStoreResult.ok !== true) {
+        return writeStoreResult || {
+          ok: false,
+          conflict: false,
+          unavailable: true,
+          revision: null,
+          message: 'Unable to write store data to Google Drive.'
+        };
+      }
+
+      var incomingMeta = storesMeta[storeName] || {};
+      if (!nextManifest.storesMeta || typeof nextManifest.storesMeta !== 'object') {
+        nextManifest.storesMeta = {};
+      }
+
+      nextManifest.storesMeta[storeName] = Object.assign({}, incomingMeta, {
+        cloudRevision: writeStoreResult.revision || null,
+        cloudUpdatedAt: writeStoreResult.updatedAt || null
+      });
+    }
+
+    nextManifest.generatedAt = payload && payload.generatedAt ? payload.generatedAt : new Date().toISOString();
+    nextManifest.checkpoint = payload && payload.checkpoint && typeof payload.checkpoint === 'object'
+      ? clone(payload.checkpoint)
+      : {};
+    nextManifest.tombstones = Array.isArray(payload && payload.tombstones)
+      ? clone(payload.tombstones)
+      : [];
+
+    var writeManifestResult = await writeManifest(context, nextManifest, {
+      expectedRevision: expectedRevision
+    });
+    if (!writeManifestResult || writeManifestResult.ok !== true) {
+      return writeManifestResult || {
+        ok: false,
+        conflict: false,
+        unavailable: true,
+        revision: null,
+        message: 'Unable to write manifest data to Google Drive.'
+      };
+    }
+
+    return {
+      ok: true,
+      conflict: false,
+      revision: writeManifestResult.revision || null,
+      updatedAt: writeManifestResult.updatedAt || new Date().toISOString()
+    };
+  }
+
   window.KaPGoogleDriveSyncGoogleAdapter = {
     getMode: getMode,
+    readManifest: readManifest,
+    writeManifest: writeManifest,
+    readStore: readStore,
+    writeStore: writeStore,
     readPayload: readPayload,
     writePayload: writePayload
   };

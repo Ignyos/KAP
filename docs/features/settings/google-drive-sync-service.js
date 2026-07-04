@@ -71,11 +71,16 @@
       return null;
     }
 
-    if (typeof selectedAdapter.readPayload !== 'function') {
-      return null;
-    }
+    var hasPerStoreApi =
+      typeof selectedAdapter.readManifest === 'function'
+      && typeof selectedAdapter.writeManifest === 'function'
+      && typeof selectedAdapter.readStore === 'function'
+      && typeof selectedAdapter.writeStore === 'function';
+    var hasLegacyPayloadApi =
+      typeof selectedAdapter.readPayload === 'function'
+      && typeof selectedAdapter.writePayload === 'function';
 
-    if (typeof selectedAdapter.writePayload !== 'function') {
+    if (!hasPerStoreApi && !hasLegacyPayloadApi) {
       return null;
     }
 
@@ -528,9 +533,174 @@
     return plan;
   }
 
-  async function markManifestAfterPlannedSync(plan, syncedAtIso, cloudRevision, localPayloadSummary, remotePayload) {
-    var remoteStoresMeta = remotePayload && remotePayload.storesMeta && typeof remotePayload.storesMeta === 'object'
-      ? remotePayload.storesMeta
+  function buildEmptyRemoteManifest() {
+    return {
+      schemaVersion: 1,
+      appId: 'kap',
+      environment: getRuntimeEnvironment(),
+      generatedAt: new Date().toISOString(),
+      checkpoint: {
+        cloudRevision: null,
+        syncRunId: window.KaPIds && typeof window.KaPIds.NewId === 'function' ? window.KaPIds.NewId() : String(Date.now()),
+        syncedAt: null
+      },
+      storesMeta: {},
+      tombstones: []
+    };
+  }
+
+  function buildStoreSummaryFromRecords(records, fallbackSummary) {
+    var sortedRecords = (records || []).slice().sort(function (a, b) {
+      return String(a && a.id || '').localeCompare(String(b && b.id || ''));
+    });
+    var latestUpdate = findLatestUpdate(sortedRecords);
+
+    return {
+      lastUpdate: latestUpdate || (fallbackSummary && fallbackSummary.lastUpdate ? fallbackSummary.lastUpdate : null),
+      recordCount: sortedRecords.length,
+      tombstoneCount: fallbackSummary && fallbackSummary.tombstoneCount != null ? Number(fallbackSummary.tombstoneCount) : 0,
+      contentHash: simpleHash(stableStringify(sortedRecords))
+    };
+  }
+
+  async function readRemoteManifest(remoteAdapter, context) {
+    if (typeof remoteAdapter.readManifest === 'function') {
+      return remoteAdapter.readManifest(context);
+    }
+
+    if (typeof remoteAdapter.readPayload !== 'function') {
+      return {
+        found: false,
+        revision: null,
+        manifest: null,
+        updatedAt: null,
+        unavailable: true,
+        message: 'Selected remote adapter does not support reading remote manifest.'
+      };
+    }
+
+    var legacy = await remoteAdapter.readPayload(context);
+    if (!legacy || legacy.unavailable === true) {
+      return {
+        found: false,
+        revision: legacy && legacy.revision ? legacy.revision : null,
+        manifest: null,
+        updatedAt: legacy && legacy.updatedAt ? legacy.updatedAt : null,
+        unavailable: legacy && legacy.unavailable === true,
+        message: legacy && legacy.message ? legacy.message : null,
+        legacyPayload: legacy && legacy.payload ? legacy.payload : null
+      };
+    }
+
+    var payload = legacy && legacy.payload ? legacy.payload : null;
+    var manifest = payload
+      ? {
+        schemaVersion: payload.schemaVersion || 1,
+        appId: payload.appId || 'kap',
+        environment: payload.environment || getRuntimeEnvironment(),
+        generatedAt: payload.generatedAt || null,
+        checkpoint: payload.checkpoint || null,
+        storesMeta: payload.storesMeta && typeof payload.storesMeta === 'object' ? payload.storesMeta : {},
+        tombstones: Array.isArray(payload.tombstones) ? payload.tombstones : []
+      }
+      : null;
+
+    return {
+      found: legacy.found === true,
+      revision: legacy.revision || null,
+      manifest: manifest,
+      updatedAt: legacy.updatedAt || null,
+      legacyPayload: payload
+    };
+  }
+
+  async function writeRemoteManifest(remoteAdapter, context, manifest, options) {
+    if (typeof remoteAdapter.writeManifest === 'function') {
+      return remoteAdapter.writeManifest(context, manifest, options || {});
+    }
+
+    if (typeof remoteAdapter.writePayload !== 'function') {
+      return {
+        ok: false,
+        conflict: false,
+        unavailable: true,
+        revision: null,
+        message: 'Selected remote adapter does not support writing remote manifest.'
+      };
+    }
+
+    var payload = {
+      schemaVersion: manifest && manifest.schemaVersion ? manifest.schemaVersion : 1,
+      appId: manifest && manifest.appId ? manifest.appId : 'kap',
+      environment: manifest && manifest.environment ? manifest.environment : getRuntimeEnvironment(),
+      generatedAt: manifest && manifest.generatedAt ? manifest.generatedAt : new Date().toISOString(),
+      checkpoint: manifest && manifest.checkpoint ? deepClone(manifest.checkpoint) : null,
+      storesMeta: manifest && manifest.storesMeta ? deepClone(manifest.storesMeta) : {},
+      stores: {},
+      tombstones: manifest && Array.isArray(manifest.tombstones) ? deepClone(manifest.tombstones) : []
+    };
+
+    return remoteAdapter.writePayload(context, payload, options || {});
+  }
+
+  async function readRemoteStore(remoteAdapter, context, storeName, legacyPayload) {
+    if (typeof remoteAdapter.readStore === 'function') {
+      return remoteAdapter.readStore(context, storeName);
+    }
+
+    var fromPayload = legacyPayload && legacyPayload.stores && Array.isArray(legacyPayload.stores[storeName])
+      ? deepClone(legacyPayload.stores[storeName])
+      : null;
+
+    return {
+      found: fromPayload != null,
+      revision: null,
+      records: fromPayload,
+      updatedAt: null
+    };
+  }
+
+  async function writeRemoteStore(remoteAdapter, context, storeName, records, options, manifestMeta) {
+    if (typeof remoteAdapter.writeStore === 'function') {
+      return remoteAdapter.writeStore(context, storeName, records, options || {});
+    }
+
+    if (typeof remoteAdapter.writePayload !== 'function') {
+      return {
+        ok: false,
+        conflict: false,
+        unavailable: true,
+        revision: null,
+        message: 'Selected remote adapter does not support writing remote store records.'
+      };
+    }
+
+    var syntheticPayload = {
+      schemaVersion: 1,
+      appId: 'kap',
+      environment: getRuntimeEnvironment(),
+      generatedAt: new Date().toISOString(),
+      checkpoint: null,
+      storesMeta: {},
+      stores: {},
+      tombstones: []
+    };
+    syntheticPayload.stores[storeName] = deepClone(records || []);
+    syntheticPayload.storesMeta[storeName] = manifestMeta && manifestMeta[storeName]
+      ? deepClone(manifestMeta[storeName])
+      : {
+        lastUpdate: findLatestUpdate(records || []),
+        recordCount: Array.isArray(records) ? records.length : 0,
+        tombstoneCount: 0,
+        contentHash: simpleHash(stableStringify(records || []))
+      };
+
+    return remoteAdapter.writePayload(context, syntheticPayload, options || {});
+  }
+
+  async function markManifestAfterPlannedSync(plan, syncedAtIso, remoteStoresMeta, localPayloadSummary) {
+    var effectiveRemoteStoresMeta = remoteStoresMeta && typeof remoteStoresMeta === 'object'
+      ? remoteStoresMeta
       : {};
 
     await updateManifestMap(function (syncMap) {
@@ -539,13 +709,17 @@
       (plan.pushStores || []).forEach(function (storeName) { pushSet[storeName] = true; });
       (plan.pullStores || []).forEach(function (storeName) { pullSet[storeName] = true; });
 
-      var allStores = Object.keys(syncMap || {});
+      var allStoresMap = {};
+      Object.keys(syncMap || {}).forEach(function (storeName) { allStoresMap[storeName] = true; });
+      Object.keys(effectiveRemoteStoresMeta).forEach(function (storeName) { allStoresMap[storeName] = true; });
+      getCoreStoreNames().forEach(function (storeName) { allStoresMap[storeName] = true; });
+      var allStores = Object.keys(allStoresMap);
       allStores.forEach(function (storeName) {
         var existing = syncMap[storeName] || {};
         var localSummary = localPayloadSummary.storesMeta && localPayloadSummary.storesMeta[storeName]
           ? localPayloadSummary.storesMeta[storeName]
           : {};
-        var remoteSummary = remoteStoresMeta[storeName] || {};
+        var remoteSummary = effectiveRemoteStoresMeta[storeName] || {};
         var isTouched = pushSet[storeName] || pullSet[storeName];
 
         if (!isTouched) {
@@ -560,7 +734,7 @@
           localLastUpdate: lastUpdate,
           cloudLastSeenUpdate: remoteSummary.lastUpdate || lastUpdate,
           lastSyncedAt: syncedAtIso,
-          cloudRevision: cloudRevision || null,
+          cloudRevision: remoteSummary.cloudRevision || existing.cloudRevision || null,
           dirty: false,
           lastSyncStatus: 'completed',
           lastError: null
@@ -632,7 +806,12 @@
     var remoteAdapter = getRemoteAdapter();
     var remoteState = null;
     if (account && remoteAdapter) {
-      remoteState = await remoteAdapter.readPayload(buildRemoteContext(account));
+      var context = buildRemoteContext(account);
+      if (typeof remoteAdapter.readManifest === 'function') {
+        remoteState = await remoteAdapter.readManifest(context);
+      } else {
+        remoteState = await remoteAdapter.readPayload(context);
+      }
     }
     var dirtyCount = manifest.filter(function (entry) { return entry && entry.dirty === true; }).length;
 
@@ -896,9 +1075,9 @@
       }
 
       var context = buildRemoteContext(account);
-      var remoteBefore = await remoteAdapter.readPayload(context);
-      if (remoteBefore && remoteBefore.unavailable === true) {
-        var unavailableMessage = remoteBefore.message || 'Selected remote adapter is unavailable.';
+      var remoteManifestState = await readRemoteManifest(remoteAdapter, context);
+      if (remoteManifestState && remoteManifestState.unavailable === true) {
+        var unavailableMessage = remoteManifestState.message || 'Selected remote adapter is unavailable.';
         await markManifestError(unavailableMessage);
         setStatus({
           pendingLocalChanges: true,
@@ -910,20 +1089,51 @@
           message: unavailableMessage
         };
       }
-      var remotePayload = remoteBefore && remoteBefore.payload ? remoteBefore.payload : null;
+      var remoteManifest = remoteManifestState && remoteManifestState.manifest && typeof remoteManifestState.manifest === 'object'
+        ? remoteManifestState.manifest
+        : null;
+      var remoteStoresMeta = remoteManifest && remoteManifest.storesMeta && typeof remoteManifest.storesMeta === 'object'
+        ? remoteManifest.storesMeta
+        : {};
       var localPayloadSummary = await buildLocalPayloadScaffold({ includeRecords: false });
       var localManifestRecords = await getManifestRecords();
       var localManifestMap = toManifestMap(localManifestRecords);
-      var plan = await buildSyncPlan(remotePayload, localPayloadSummary, localManifestMap);
+      var plan = await buildSyncPlan({ storesMeta: remoteStoresMeta }, localPayloadSummary, localManifestMap);
 
       var pulledStoreRecordsMap = {};
-      if (plan.pullStores.length > 0 && remotePayload && remotePayload.stores) {
+      var pulledStoresMeta = {};
+      if (plan.pullStores.length > 0) {
         for (var i = 0; i < plan.pullStores.length; i++) {
           var pullStoreName = plan.pullStores[i];
-          var remoteStoreRecords = Array.isArray(remotePayload.stores[pullStoreName])
-            ? deepClone(remotePayload.stores[pullStoreName])
+          var remoteStoreResult = await readRemoteStore(remoteAdapter, context, pullStoreName, remoteManifestState ? remoteManifestState.legacyPayload : null);
+          if (remoteStoreResult && remoteStoreResult.unavailable === true) {
+            var unavailableReadMessage = remoteStoreResult.message || 'Selected remote adapter is unavailable.';
+            await markManifestError(unavailableReadMessage);
+            setStatus({
+              pendingLocalChanges: true,
+              lastStatus: 'error',
+              lastMessage: unavailableReadMessage
+            });
+            return {
+              ok: false,
+              message: unavailableReadMessage
+            };
+          }
+
+          var remoteStoreRecords = Array.isArray(remoteStoreResult && remoteStoreResult.records)
+            ? deepClone(remoteStoreResult.records)
             : [];
           pulledStoreRecordsMap[pullStoreName] = remoteStoreRecords;
+
+          var pullFallbackSummary = remoteStoresMeta[pullStoreName] || null;
+          var pulledSummary = buildStoreSummaryFromRecords(remoteStoreRecords, pullFallbackSummary);
+          pulledSummary.cloudRevision = remoteStoreResult && remoteStoreResult.revision
+            ? String(remoteStoreResult.revision)
+            : (pullFallbackSummary && pullFallbackSummary.cloudRevision ? pullFallbackSummary.cloudRevision : null);
+          pulledSummary.cloudUpdatedAt = remoteStoreResult && remoteStoreResult.updatedAt
+            ? String(remoteStoreResult.updatedAt)
+            : (pullFallbackSummary && pullFallbackSummary.cloudUpdatedAt ? pullFallbackSummary.cloudUpdatedAt : null);
+          pulledStoresMeta[pullStoreName] = pulledSummary;
         }
       }
 
@@ -931,52 +1141,33 @@
         await applyPulledStores(pulledStoreRecordsMap);
       }
 
-      var didRemoteWrite = false;
-      var writeResult = null;
-      if (plan.pushStores.length > 0 || !remotePayload) {
-        var outgoingPayload = remotePayload ? deepClone(remotePayload) : buildEmptyPayloadSkeleton();
-        outgoingPayload.generatedAt = new Date().toISOString();
-        outgoingPayload.checkpoint = outgoingPayload.checkpoint && typeof outgoingPayload.checkpoint === 'object'
-          ? outgoingPayload.checkpoint
-          : {};
-        outgoingPayload.checkpoint.cloudRevision = remoteBefore && remoteBefore.revision ? remoteBefore.revision : null;
-        outgoingPayload.checkpoint.syncRunId = window.KaPIds && typeof window.KaPIds.NewId === 'function'
-          ? window.KaPIds.NewId()
-          : String(Date.now());
-
-        outgoingPayload.storesMeta = outgoingPayload.storesMeta && typeof outgoingPayload.storesMeta === 'object'
-          ? outgoingPayload.storesMeta
-          : {};
-        outgoingPayload.stores = outgoingPayload.stores && typeof outgoingPayload.stores === 'object'
-          ? outgoingPayload.stores
-          : {};
-
-        for (var j = 0; j < plan.pushStores.length; j++) {
-          var pushStoreName = plan.pushStores[j];
-          var localStoreRecords = await window.KaPDB.readAll(pushStoreName);
-          var sortedLocalRecords = (localStoreRecords || []).slice().sort(function (a, b) {
-            return String(a && a.id || '').localeCompare(String(b && b.id || ''));
-          });
-          var localStoreSummary = localPayloadSummary.storesMeta && localPayloadSummary.storesMeta[pushStoreName]
-            ? localPayloadSummary.storesMeta[pushStoreName]
-            : {
-              lastUpdate: findLatestUpdate(sortedLocalRecords),
-              recordCount: sortedLocalRecords.length,
-              tombstoneCount: 0,
-              contentHash: simpleHash(stableStringify(sortedLocalRecords))
-            };
-
-          outgoingPayload.stores[pushStoreName] = sortedLocalRecords;
-          outgoingPayload.storesMeta[pushStoreName] = localStoreSummary;
-        }
-
-        writeResult = await remoteAdapter.writePayload(context, outgoingPayload, {
-          expectedRevision: remoteBefore && remoteBefore.revision ? remoteBefore.revision : null
+      var pushedStoresMeta = {};
+      var hasStoreWrites = false;
+      for (var j = 0; j < plan.pushStores.length; j++) {
+        var pushStoreName = plan.pushStores[j];
+        var localStoreRecords = await window.KaPDB.readAll(pushStoreName);
+        var sortedLocalRecords = (localStoreRecords || []).slice().sort(function (a, b) {
+          return String(a && a.id || '').localeCompare(String(b && b.id || ''));
         });
+        var localStoreSummary = localPayloadSummary.storesMeta && localPayloadSummary.storesMeta[pushStoreName]
+          ? localPayloadSummary.storesMeta[pushStoreName]
+          : buildStoreSummaryFromRecords(sortedLocalRecords, null);
+        var expectedStoreRevision = remoteStoresMeta[pushStoreName] && remoteStoresMeta[pushStoreName].cloudRevision
+          ? String(remoteStoresMeta[pushStoreName].cloudRevision)
+          : null;
 
-        if (!writeResult || writeResult.ok !== true) {
-          if (writeResult && writeResult.unavailable === true) {
-            var unavailableWriteMessage = writeResult.message || 'Selected remote adapter is unavailable.';
+        var storeWriteResult = await writeRemoteStore(
+          remoteAdapter,
+          context,
+          pushStoreName,
+          sortedLocalRecords,
+          { expectedRevision: expectedStoreRevision },
+          remoteStoresMeta
+        );
+
+        if (!storeWriteResult || storeWriteResult.ok !== true) {
+          if (storeWriteResult && storeWriteResult.unavailable === true) {
+            var unavailableWriteMessage = storeWriteResult.message || 'Selected remote adapter is unavailable.';
             await markManifestError(unavailableWriteMessage);
             setStatus({
               pendingLocalChanges: true,
@@ -990,8 +1181,8 @@
             };
           }
 
-          var conflictMessage = writeResult && writeResult.message
-            ? writeResult.message
+          var conflictMessage = storeWriteResult && storeWriteResult.message
+            ? storeWriteResult.message
             : 'Unable to sync because remote data changed. Try again.';
 
           await markManifestConflict(conflictMessage);
@@ -1007,17 +1198,80 @@
           };
         }
 
-        didRemoteWrite = true;
-        remotePayload = outgoingPayload;
+        hasStoreWrites = true;
+        pushedStoresMeta[pushStoreName] = Object.assign({}, localStoreSummary, {
+          cloudRevision: storeWriteResult.revision || expectedStoreRevision || null,
+          cloudUpdatedAt: storeWriteResult.updatedAt || null
+        });
       }
 
-      var syncedAtIso = didRemoteWrite && writeResult && writeResult.updatedAt
-        ? writeResult.updatedAt
+      var nextRemoteStoresMeta = Object.assign({}, remoteStoresMeta);
+      Object.keys(pulledStoresMeta).forEach(function (storeName) {
+        nextRemoteStoresMeta[storeName] = Object.assign({}, nextRemoteStoresMeta[storeName] || {}, pulledStoresMeta[storeName]);
+      });
+      Object.keys(pushedStoresMeta).forEach(function (storeName) {
+        nextRemoteStoresMeta[storeName] = Object.assign({}, nextRemoteStoresMeta[storeName] || {}, pushedStoresMeta[storeName]);
+      });
+
+      var manifestWriteResult = null;
+      var shouldWriteManifest = hasStoreWrites || !remoteManifestState || remoteManifestState.found !== true;
+      if (shouldWriteManifest) {
+        var outgoingManifest = remoteManifest ? deepClone(remoteManifest) : buildEmptyRemoteManifest();
+        outgoingManifest.generatedAt = new Date().toISOString();
+        outgoingManifest.checkpoint = outgoingManifest.checkpoint && typeof outgoingManifest.checkpoint === 'object'
+          ? outgoingManifest.checkpoint
+          : {};
+        outgoingManifest.checkpoint.cloudRevision = remoteManifestState && remoteManifestState.revision
+          ? remoteManifestState.revision
+          : null;
+        outgoingManifest.checkpoint.syncRunId = window.KaPIds && typeof window.KaPIds.NewId === 'function'
+          ? window.KaPIds.NewId()
+          : String(Date.now());
+        outgoingManifest.checkpoint.syncedAt = new Date().toISOString();
+        outgoingManifest.storesMeta = nextRemoteStoresMeta;
+
+        manifestWriteResult = await writeRemoteManifest(remoteAdapter, context, outgoingManifest, {
+          expectedRevision: remoteManifestState && remoteManifestState.revision ? remoteManifestState.revision : null
+        });
+
+        if (!manifestWriteResult || manifestWriteResult.ok !== true) {
+          if (manifestWriteResult && manifestWriteResult.unavailable === true) {
+            var unavailableManifestMessage = manifestWriteResult.message || 'Selected remote adapter is unavailable.';
+            await markManifestError(unavailableManifestMessage);
+            setStatus({
+              pendingLocalChanges: true,
+              lastStatus: 'error',
+              lastMessage: unavailableManifestMessage
+            });
+
+            return {
+              ok: false,
+              message: unavailableManifestMessage
+            };
+          }
+
+          var manifestConflictMessage = manifestWriteResult && manifestWriteResult.message
+            ? manifestWriteResult.message
+            : 'Unable to sync because remote manifest changed. Try again.';
+
+          await markManifestConflict(manifestConflictMessage);
+          setStatus({
+            pendingLocalChanges: true,
+            lastStatus: 'conflict',
+            lastMessage: manifestConflictMessage
+          });
+
+          return {
+            ok: false,
+            message: manifestConflictMessage
+          };
+        }
+      }
+
+      var syncedAtIso = manifestWriteResult && manifestWriteResult.updatedAt
+        ? String(manifestWriteResult.updatedAt)
         : new Date().toISOString();
-      var finalCloudRevision = didRemoteWrite && writeResult && writeResult.revision
-        ? writeResult.revision
-        : (remoteBefore && remoteBefore.revision ? remoteBefore.revision : null);
-      await markManifestAfterPlannedSync(plan, syncedAtIso, finalCloudRevision, localPayloadSummary, remotePayload);
+      await markManifestAfterPlannedSync(plan, syncedAtIso, nextRemoteStoresMeta, localPayloadSummary);
 
       setStatus({
         pendingLocalChanges: false,
