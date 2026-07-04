@@ -27,6 +27,12 @@
     GOOGLE_DRIVE: 'googleDrive'
   };
   var SYNC_MANIFEST_RECORD_ID = 'sync-manifest';
+  var IMMEDIATE_AUTO_SYNC_REASONS = {
+    'account-linked': true,
+    startup: true,
+    'remote-mode-change': true,
+    online: true
+  };
 
   function getStoreName(key, fallback) {
     if (!window.KaPStores || !window.KaPStores.STORE_NAMES) {
@@ -244,17 +250,26 @@
     });
 
     initializeAutoSync();
-    scheduleAutoSync('account-linked');
+    await scheduleAutoSync('account-linked');
     return linkedAccount;
   }
 
   function getRemoteMode() {
-    var mode = String(window.KaPSettings.get(window.KaPSettings.KEYS.SYNC_REMOTE_MODE) || REMOTE_MODES.MOCK);
-    if (mode !== REMOTE_MODES.MOCK && mode !== REMOTE_MODES.GOOGLE_DRIVE) {
-      return REMOTE_MODES.MOCK;
+    var storedMode = window.KaPSettings.get(window.KaPSettings.KEYS.SYNC_REMOTE_MODE);
+    var mode = storedMode == null ? '' : String(storedMode);
+    if (mode === REMOTE_MODES.MOCK || mode === REMOTE_MODES.GOOGLE_DRIVE) {
+      return mode;
     }
 
-    return mode;
+    var config = getGoogleConfig();
+    var configuredDefault = config && config.defaultRemoteMode
+      ? String(config.defaultRemoteMode)
+      : '';
+    if (configuredDefault === REMOTE_MODES.MOCK || configuredDefault === REMOTE_MODES.GOOGLE_DRIVE) {
+      return configuredDefault;
+    }
+
+    return getGoogleClientId() ? REMOTE_MODES.GOOGLE_DRIVE : REMOTE_MODES.MOCK;
   }
 
   function setRemoteMode(mode) {
@@ -975,7 +990,7 @@
     });
 
     initializeAutoSync();
-    scheduleAutoSync('account-linked');
+    await scheduleAutoSync('account-linked');
 
     return linkedAccount;
   }
@@ -1010,9 +1025,24 @@
     }
   }
 
+  function shouldRunImmediateAutoSync(reason) {
+    return !!IMMEDIATE_AUTO_SYNC_REASONS[String(reason || 'scheduled')];
+  }
+
   function scheduleAutoSync(reason) {
     if (!hasLinkedAccount()) {
-      return false;
+      return Promise.resolve(false);
+    }
+
+    var triggerReason = String(reason || 'scheduled');
+    var immediate = shouldRunImmediateAutoSync(triggerReason);
+    if (immediate) {
+      clearScheduledAutoSync();
+      return syncNow({
+        trigger: 'auto',
+        reason: triggerReason,
+        silent: true
+      });
     }
 
     clearScheduledAutoSync();
@@ -1020,12 +1050,12 @@
       state.autoSyncTimer = null;
       syncNow({
         trigger: 'auto',
-        reason: reason || 'scheduled',
+        reason: triggerReason,
         silent: true
       });
     }, AUTO_SYNC_DEBOUNCE_MS);
 
-    return true;
+    return Promise.resolve(true);
   }
 
   function initializeAutoSync() {

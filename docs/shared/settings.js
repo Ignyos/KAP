@@ -36,7 +36,7 @@
     uomGroupOrder: [],
     syncConflictMode: 'askUser',
     syncAccountLink: null,
-    syncRemoteMode: 'mock',
+    syncRemoteMode: null,
     syncStatus: {
       pendingLocalChanges: false,
       lastSyncAt: null,
