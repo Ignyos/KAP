@@ -2,7 +2,7 @@
   var DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
   var DRIVE_UPLOAD_API_BASE = 'https://www.googleapis.com/upload/drive/v3';
   var DEFAULT_FILE_PREFIX = 'kap-sync';
-  var DEFAULT_ROOT_FOLDER_NAME = 'IgnyosApps';
+  var DEFAULT_ROOT_FOLDER_NAME = 'Ignyos';
 
   function getConfig() {
     var fromAppSettings = window.KaPAppSettings && window.KaPAppSettings.googleDriveSync
@@ -53,11 +53,13 @@
   }
 
   function getAppFolderName(context) {
-    return normalizeSegment(context && context.appId || 'kap');
-  }
+    var appId = normalizeSegment(context && context.appId || 'kap');
+    var environment = normalizeSegment(context && context.environment || 'prod');
+    if (environment === 'prod') {
+      return appId;
+    }
 
-  function getEnvironmentFolderName(context) {
-    return normalizeSegment(context && context.environment || 'prod');
+    return appId + '-' + environment;
   }
 
   function buildAppProperties(context) {
@@ -197,8 +199,7 @@
   async function ensureAppNamespaceFolder(context, accessToken) {
     var rootFolderId = await ensureFolder(getRootFolderName(), 'root', accessToken);
     var appFolderId = await ensureFolder(getAppFolderName(context), rootFolderId, accessToken);
-    var environmentFolderId = await ensureFolder(getEnvironmentFolderName(context), appFolderId, accessToken);
-    return environmentFolderId;
+    return appFolderId;
   }
 
   async function findSyncFile(context, accessToken, parentFolderId) {
