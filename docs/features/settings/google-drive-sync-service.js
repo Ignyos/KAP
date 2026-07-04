@@ -472,6 +472,60 @@
     return a > b ? 1 : -1;
   }
 
+  function decideStoreDirection(localManifestEntry, localSummaryEntry, remoteEntry) {
+    var localTs = localManifestEntry.localLastUpdate || localSummaryEntry.lastUpdate || null;
+    var remoteTs = remoteEntry.lastUpdate || null;
+    var timestampComparison = compareIso(localTs, remoteTs);
+    if (timestampComparison !== 0) {
+      return timestampComparison;
+    }
+
+    var localCount = Number(localSummaryEntry.recordCount || 0);
+    var remoteCount = Number(remoteEntry.recordCount || 0);
+    var localHash = localSummaryEntry.contentHash || null;
+    var remoteHash = remoteEntry.contentHash || null;
+    var localDirty = localManifestEntry && localManifestEntry.dirty === true;
+    var remoteExists = remoteEntry && Object.keys(remoteEntry).length > 0;
+
+    if (!remoteExists) {
+      if (localDirty || localCount > 0) {
+        return 1;
+      }
+
+      return 0;
+    }
+
+    if (localHash && remoteHash && localHash !== remoteHash) {
+      if (localDirty) {
+        return 1;
+      }
+      if (localCount === 0 && remoteCount > 0) {
+        return -1;
+      }
+      if (localCount > 0 && remoteCount === 0) {
+        return 1;
+      }
+
+      return -1;
+    }
+
+    if (localCount !== remoteCount) {
+      if (localDirty) {
+        return 1;
+      }
+      if (localCount === 0 && remoteCount > 0) {
+        return -1;
+      }
+      if (localCount > 0 && remoteCount === 0) {
+        return 1;
+      }
+
+      return -1;
+    }
+
+    return 0;
+  }
+
   function buildEmptyPayloadSkeleton() {
     return {
       schemaVersion: 1,
@@ -517,9 +571,7 @@
         : {};
       var remoteEntry = remoteStoresMeta[storeName] || {};
 
-      var localTs = localManifestEntry.localLastUpdate || localSummaryEntry.lastUpdate || null;
-      var remoteTs = remoteEntry.lastUpdate || null;
-      var freshness = compareIso(localTs, remoteTs);
+      var freshness = decideStoreDirection(localManifestEntry, localSummaryEntry, remoteEntry);
 
       if (freshness > 0) {
         plan.pushStores.push(storeName);
