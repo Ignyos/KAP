@@ -1,4 +1,4 @@
-var CACHE_NAME = 'kap-app-v2026-07-03-dev-banner-1';
+var CACHE_NAME = 'kap-app-v2026-07-04-sync-hotfix-1';
 var APP_SHELL = [
   './',
   './index.html',
@@ -74,6 +74,32 @@ self.addEventListener('fetch', function (event) {
         })
         .catch(function () {
           return caches.match('./index.html');
+        })
+    );
+    return;
+  }
+
+  var pathname = requestUrl.pathname || '';
+  var shouldPreferNetwork =
+    pathname.endsWith('/appsettings.json') ||
+    pathname.endsWith('.js') ||
+    pathname.endsWith('.css') ||
+    pathname.endsWith('.json');
+
+  if (shouldPreferNetwork) {
+    event.respondWith(
+      fetch(event.request)
+        .then(function (networkResponse) {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            var responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then(function (cache) {
+              cache.put(event.request, responseClone);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(function () {
+          return caches.match(event.request);
         })
     );
     return;
