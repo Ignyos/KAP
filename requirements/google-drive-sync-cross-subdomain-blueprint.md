@@ -11,7 +11,7 @@ Define a reusable Google-login and Google-Drive sync pattern for multiple SPA ap
 
 ## Architectural Principles
 1. Keep one shared governance layer and separate app execution boundaries.
-2. Use manual sync-first patterns that work identically for SPA and PWA apps.
+2. Use automatic sync-first patterns that work identically for SPA and PWA apps when the app is active.
 3. Keep each app's cloud data physically and logically isolated.
 4. Use least-privilege OAuth scopes per app.
 5. Keep local storage and sync lifecycle independent per subdomain.
@@ -62,15 +62,15 @@ Define a reusable Google-login and Google-Drive sync pattern for multiple SPA ap
    - Prefer Cloud
 3. Standard offline behavior:
    - Local edits always allowed.
-   - Manual sync while offline returns informative, non-destructive feedback.
+   - Automatic sync attempts while offline return informative, non-destructive feedback.
 4. Standard unsynced indicator behavior:
    - Set on local edits.
    - Cleared on successful sync completion.
 
 ## SPA vs PWA Compatibility Guidance
-1. Manual sync flows should not depend on service worker APIs.
+1. Core automatic sync triggers should not depend on service worker APIs.
 2. PWA-only capabilities (such as background sync) should be optional enhancements.
-3. All required v1 behaviors must work in standard SPA browser contexts.
+3. All required v1 automatic sync behaviors must work in standard SPA browser contexts when the app is open.
 
 ## Security and Compliance Guardrails
 1. Never share tokens between subdomain apps.
@@ -99,7 +99,7 @@ Define a reusable Google-login and Google-Drive sync pattern for multiple SPA ap
 - [ ] Implement app adapter for synced stores and merge rules.
 - [ ] Integrate shared sync core and conflict settings UI.
 - [ ] Add unsynced indicator and sync status messaging.
-- [ ] Validate two-device manual sync end-to-end.
+- [ ] Validate two-device automatic sync end-to-end.
 - [ ] Validate offline edit and recovery flow.
 - [ ] Publish/update app-specific privacy text.
 

@@ -30,6 +30,7 @@ Exit criteria:
 
 ### Phase 2 - Sync State Tracking
 Goal: Track local unsynced state and expose clear sync status before cloud merge complexity.
+- [ ] Implement local `syncStoreManifest` store using the record shape in `requirements/google-drive-sync-data-contract.md`.
 - [ ] Add sync metadata model (last successful sync checkpoint, pending-local flag, last error/status).
 - [ ] Mark unsynced state on local writes across core synced domains.
 - [ ] Clear or downgrade unsynced state after successful sync.
@@ -43,11 +44,12 @@ Exit criteria:
 
 ### Phase 3 - Cloud File/Data Contract
 Goal: Define the cloud payload and deterministic checkpointing behavior.
-- [ ] Define canonical cloud payload structure for core user data.
+- [ ] Adopt canonical cloud payload structure from `requirements/google-drive-sync-data-contract.md`.
 - [ ] Define store/domain inclusion list and exclusion list for v1.
 - [ ] Define timestamp/checkpoint fields required for conflict detection.
 - [ ] Define idempotent read/write behavior for repeated manual sync runs.
 - [ ] Add schema versioning for sync payload evolution.
+- [ ] Implement per-store metadata (`storesMeta`) and deterministic content hashing.
 
 Exit criteria:
 - [ ] Payload format is documented and versioned.
@@ -56,6 +58,7 @@ Exit criteria:
 ### Phase 4 - Manual Sync Engine
 Goal: Implement user-triggered two-way sync with automatic non-conflict merges.
 - [ ] Add Sync Now action in settings.
+- [ ] Implement per-store state transitions (`idle`, `pending`, `syncing`, `completed`, `error`, `conflict`) as defined in `requirements/google-drive-sync-data-contract.md`.
 - [ ] On sync start: validate linked account and connectivity preconditions.
 - [ ] Pull cloud payload and compute local-vs-cloud changes since last checkpoint.
 - [ ] Auto-merge non-conflicting changes.

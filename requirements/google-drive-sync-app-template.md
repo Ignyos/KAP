@@ -59,7 +59,7 @@ Use this template to onboard a single app/subdomain into the Ignyos Google Drive
 
 ## Conflict and Sync Policy
 - Sync mode in v1:
-  - [x] Manual/user-triggered
+  - [x] Automatic by default when app is active and connected
 - Default conflict mode:
   - [x] Ask User
 - Additional conflict modes:
@@ -71,7 +71,7 @@ Use this template to onboard a single app/subdomain into the Ignyos Google Drive
   - [ ] (Optional) Apply-to-all conflicts in current run.
 - Offline sync behavior:
   - [ ] Local edits always allowed.
-  - [ ] Sync while offline shows non-destructive feedback.
+  - [ ] Auto-sync attempt while offline shows non-destructive feedback.
 
 ## Local Storage and Sign-Out Policy
 - Local persistence engine:
@@ -86,7 +86,7 @@ Use this template to onboard a single app/subdomain into the Ignyos Google Drive
 - Settings sync section includes:
   - [ ] Account status
   - [ ] Sign in / Link account
-  - [ ] Sync now
+  - [ ] Sync now (optional fallback)
   - [ ] Conflict mode selector
   - [ ] Sign out
 - Unsynced indicator locations:
@@ -141,7 +141,7 @@ Use this template to onboard a single app/subdomain into the Ignyos Google Drive
   - [ ] Complete
 - Sync state tracking:
   - [ ] Complete
-- Manual sync engine:
+- Automatic sync engine:
   - [ ] Complete
 - Conflict UX:
   - [ ] Complete

@@ -13,6 +13,17 @@
     { value: 'large', label: 'Large' }
   ];
 
+  var CONFLICT_MODE_OPTIONS = [
+    { value: 'askUser', label: 'Ask User' },
+    { value: 'preferLocal', label: 'Prefer Local' },
+    { value: 'preferCloud', label: 'Prefer Cloud' }
+  ];
+
+  var REMOTE_MODE_OPTIONS = [
+    { value: 'mock', label: 'Mock' },
+    { value: 'googleDrive', label: 'Google Drive' }
+  ];
+
   async function renderInto(container, hooks) {
     var section = document.createElement('section');
     section.className = 'settings-shell';
@@ -41,8 +52,18 @@
 
     section.appendChild(header);
 
+    var syncDebug = null;
+    if (window.KaPGoogleDriveSyncService && typeof window.KaPGoogleDriveSyncService.getSyncDebugSnapshot === 'function') {
+      try {
+        syncDebug = await window.KaPGoogleDriveSyncService.getSyncDebugSnapshot();
+      } catch (_syncDebugError) {
+        syncDebug = null;
+      }
+    }
+
     var body = document.createElement('div');
     body.className = 'settings-body';
+    body.appendChild(buildGoogleDriveSyncRow(syncDebug));
     body.appendChild(buildThemeRow());
     body.appendChild(buildTextSizeRow());
     body.appendChild(buildImportExportRow());
@@ -167,6 +188,378 @@
     row.appendChild(actions);
 
     return row;
+  }
+
+  function buildGoogleDriveSyncRow(syncDebug) {
+    var row = document.createElement('div');
+    row.className = 'settings-row settings-row--stacked';
+
+    var headingWrap = document.createElement('div');
+    headingWrap.className = 'settings-row-heading';
+
+    var label = document.createElement('span');
+    label.className = 'settings-row-label';
+    label.textContent = 'Google Drive Sync (POC)';
+    headingWrap.appendChild(label);
+
+    var service = window.KaPGoogleDriveSyncService;
+    var account = service ? service.getAccountLink() : null;
+    var status = service ? service.getStatus() : null;
+
+    var accountStatus = document.createElement('p');
+    accountStatus.className = 'settings-row-note';
+    accountStatus.textContent = account
+      ? 'Linked account: ' + account.email
+      : 'No linked account.';
+    headingWrap.appendChild(accountStatus);
+
+    var syncStatus = document.createElement('p');
+    syncStatus.className = 'settings-row-note settings-row-note--muted';
+    syncStatus.textContent = status && status.lastMessage
+      ? status.lastMessage
+      : 'Sync is not configured yet.';
+    headingWrap.appendChild(syncStatus);
+
+    var debugSummary = document.createElement('p');
+    debugSummary.className = 'settings-row-note settings-row-note--muted';
+    if (syncDebug && syncDebug.payloadSummary) {
+      debugSummary.textContent = 'Manifest stores: '
+        + String(syncDebug.manifest ? syncDebug.manifest.length : 0)
+        + ' | Dirty: ' + String(syncDebug.dirtyCount || 0)
+        + ' | Selected mode: ' + String(syncDebug.selectedRemoteMode || 'mock')
+        + ' | Adapter: ' + String(syncDebug.adapterMode || 'n/a')
+        + ' | Remote rev: ' + String(syncDebug.remoteRevision || 'none')
+        + ' | Payload stores: ' + String(syncDebug.payloadSummary.storeCount || 0)
+        + ' | Tombstones: ' + String(syncDebug.payloadSummary.tombstoneCount || 0);
+    } else {
+      debugSummary.textContent = 'Manifest and payload summary will appear after sync metadata is available.';
+    }
+    headingWrap.appendChild(debugSummary);
+
+    row.appendChild(headingWrap);
+
+    var actions = document.createElement('div');
+    actions.className = 'settings-inline-actions';
+
+    var linkButton = document.createElement('button');
+    linkButton.type = 'button';
+    linkButton.className = 'settings-action-button';
+    linkButton.textContent = account ? 'Relink' : 'Link Account';
+    linkButton.addEventListener('click', function () {
+      handleLinkAccountClick();
+    });
+
+    var syncButton = document.createElement('button');
+    syncButton.type = 'button';
+    syncButton.className = 'settings-action-button';
+    syncButton.textContent = 'Sync Now';
+    syncButton.disabled = !account;
+    syncButton.addEventListener('click', function () {
+      handleSyncNowClick();
+    });
+
+    var signOutButton = document.createElement('button');
+    signOutButton.type = 'button';
+    signOutButton.className = 'settings-action-button settings-action-button--danger';
+    signOutButton.textContent = 'Sign Out';
+    signOutButton.disabled = !account;
+    signOutButton.addEventListener('click', function () {
+      handleSyncSignOutClick();
+    });
+
+    actions.appendChild(linkButton);
+    actions.appendChild(syncButton);
+    actions.appendChild(signOutButton);
+    row.appendChild(actions);
+
+    var debugActions = document.createElement('div');
+    debugActions.className = 'settings-inline-actions';
+
+    var manifestButton = document.createElement('button');
+    manifestButton.type = 'button';
+    manifestButton.className = 'settings-action-button settings-action-button--subtle';
+    manifestButton.textContent = 'View Manifest';
+    manifestButton.addEventListener('click', function () {
+      handleViewManifestClick();
+    });
+
+    var payloadButton = document.createElement('button');
+    payloadButton.type = 'button';
+    payloadButton.className = 'settings-action-button settings-action-button--subtle';
+    payloadButton.textContent = 'Preview Payload';
+    payloadButton.addEventListener('click', function () {
+      handlePreviewPayloadClick();
+    });
+
+    debugActions.appendChild(manifestButton);
+    debugActions.appendChild(payloadButton);
+    row.appendChild(debugActions);
+
+    var remoteModeWrap = document.createElement('div');
+    remoteModeWrap.className = 'settings-sub-row';
+
+    var remoteModeLabel = document.createElement('span');
+    remoteModeLabel.className = 'settings-row-label';
+    remoteModeLabel.textContent = 'Remote Mode';
+    remoteModeWrap.appendChild(remoteModeLabel);
+
+    var remoteModeControl = document.createElement('div');
+    remoteModeControl.className = 'settings-segment-control';
+    remoteModeControl.setAttribute('role', 'group');
+    remoteModeControl.setAttribute('aria-label', 'Sync Remote Mode');
+
+    var selectedRemoteMode = (service && typeof service.getRemoteMode === 'function')
+      ? service.getRemoteMode()
+      : 'mock';
+
+    REMOTE_MODE_OPTIONS.forEach(function (option) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'settings-segment-button';
+      if (option.value === selectedRemoteMode) {
+        button.classList.add('settings-segment-button--active');
+      }
+      button.dataset.remoteMode = option.value;
+      button.textContent = option.label;
+      button.addEventListener('click', async function () {
+        if (!window.KaPGoogleDriveSyncService || typeof window.KaPGoogleDriveSyncService.setRemoteMode !== 'function') {
+          return;
+        }
+
+        try {
+          window.KaPGoogleDriveSyncService.setRemoteMode(option.value);
+          remoteModeControl.querySelectorAll('.settings-segment-button').forEach(function (b) {
+            b.classList.toggle('settings-segment-button--active', b.dataset.remoteMode === option.value);
+          });
+          await window.KaPUI.ShowAlert({
+            title: 'Remote Mode Updated',
+            message: 'Sync remote mode set to ' + option.label + '.'
+          });
+          window.location.reload();
+        } catch (error) {
+          await window.KaPUI.ShowAlert({
+            title: 'Unable to Change Remote Mode',
+            message: error && error.message ? error.message : 'Unable to update sync remote mode.'
+          });
+        }
+      });
+
+      remoteModeControl.appendChild(button);
+    });
+
+    remoteModeWrap.appendChild(remoteModeControl);
+    row.appendChild(remoteModeWrap);
+
+    var conflictWrap = document.createElement('div');
+    conflictWrap.className = 'settings-sub-row';
+
+    var conflictLabel = document.createElement('span');
+    conflictLabel.className = 'settings-row-label';
+    conflictLabel.textContent = 'Conflict Mode';
+    conflictWrap.appendChild(conflictLabel);
+
+    var conflictControl = document.createElement('div');
+    conflictControl.className = 'settings-segment-control';
+    conflictControl.setAttribute('role', 'group');
+    conflictControl.setAttribute('aria-label', 'Sync Conflict Mode');
+
+    var currentMode = service ? service.getConflictMode() : 'askUser';
+    CONFLICT_MODE_OPTIONS.forEach(function (option) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'settings-segment-button';
+      if (option.value === currentMode) {
+        button.classList.add('settings-segment-button--active');
+      }
+      button.dataset.conflictMode = option.value;
+      button.textContent = option.label;
+      button.addEventListener('click', async function () {
+        if (!window.KaPGoogleDriveSyncService) {
+          return;
+        }
+
+        try {
+          window.KaPGoogleDriveSyncService.setConflictMode(option.value);
+          conflictControl.querySelectorAll('.settings-segment-button').forEach(function (b) {
+            b.classList.toggle('settings-segment-button--active', b.dataset.conflictMode === option.value);
+          });
+        } catch (error) {
+          await window.KaPUI.ShowAlert({
+            title: 'Unable to Save Conflict Mode',
+            message: error && error.message ? error.message : 'Unable to save sync conflict mode.'
+          });
+        }
+      });
+
+      conflictControl.appendChild(button);
+    });
+
+    conflictWrap.appendChild(conflictControl);
+    row.appendChild(conflictWrap);
+
+    return row;
+  }
+
+  async function handleLinkAccountClick() {
+    if (!window.KaPGoogleDriveSyncService) {
+      await window.KaPUI.ShowAlert({
+        title: 'Sync Service Not Available',
+        message: 'Google Drive sync service is not loaded.'
+      });
+      return;
+    }
+
+    try {
+      var remoteMode = typeof window.KaPGoogleDriveSyncService.getRemoteMode === 'function'
+        ? window.KaPGoogleDriveSyncService.getRemoteMode()
+        : 'mock';
+      var linked;
+
+      if (remoteMode === 'googleDrive') {
+        linked = await window.KaPGoogleDriveSyncService.linkAccount();
+      } else {
+        var email = await window.KaPUI.ShowPrompt({
+          title: 'Link Google Account (POC)',
+          confirmLabel: 'Link',
+          placeholder: 'name@example.com',
+          value: ''
+        });
+
+        if (email == null) {
+          return;
+        }
+
+        linked = await window.KaPGoogleDriveSyncService.linkAccount(email);
+      }
+
+      await window.KaPUI.ShowAlert({
+        title: 'Account Linked',
+        message: 'Linked to ' + linked.email + '. Local data remains on this device.'
+      });
+      window.location.reload();
+    } catch (error) {
+      await window.KaPUI.ShowAlert({
+        title: 'Link Failed',
+        message: error && error.message ? error.message : 'Unable to link account.'
+      });
+    }
+  }
+
+  async function handleSyncNowClick() {
+    if (!window.KaPGoogleDriveSyncService) {
+      await window.KaPUI.ShowAlert({
+        title: 'Sync Service Not Available',
+        message: 'Google Drive sync service is not loaded.'
+      });
+      return;
+    }
+
+    var result = await window.KaPGoogleDriveSyncService.syncNow();
+    await window.KaPUI.ShowAlert({
+      title: result && result.ok ? 'Sync Complete' : 'Sync Not Completed',
+      message: result && result.message ? result.message : 'Unable to run sync right now.'
+    });
+    window.location.reload();
+  }
+
+  async function handleSyncSignOutClick() {
+    if (!window.KaPGoogleDriveSyncService) {
+      await window.KaPUI.ShowAlert({
+        title: 'Sync Service Not Available',
+        message: 'Google Drive sync service is not loaded.'
+      });
+      return;
+    }
+
+    var confirmed = await window.KaPUI.ShowConfirm({
+      title: 'Sign Out of Google Sync?',
+      message: 'This disconnects cloud sync for this device but keeps your local data.',
+      confirmLabel: 'Sign Out',
+      isDanger: true
+    });
+
+    if (!confirmed) {
+      return;
+    }
+
+    window.KaPGoogleDriveSyncService.signOut();
+    await window.KaPUI.ShowAlert({
+      title: 'Signed Out',
+      message: 'Cloud link removed. Local IndexedDB data is unchanged.'
+    });
+    window.location.reload();
+  }
+
+  async function handleViewManifestClick() {
+    if (!window.KaPGoogleDriveSyncService || typeof window.KaPGoogleDriveSyncService.getManifestRecords !== 'function') {
+      await window.KaPUI.ShowAlert({
+        title: 'Manifest Not Available',
+        message: 'Sync manifest service is not loaded.'
+      });
+      return;
+    }
+
+    try {
+      var records = await window.KaPGoogleDriveSyncService.getManifestRecords();
+      if (!records.length) {
+        await window.KaPUI.ShowAlert({
+          title: 'Sync Manifest',
+          message: 'No manifest records yet. Make local edits to seed store tracking.'
+        });
+        return;
+      }
+
+      var lines = records.map(function (entry) {
+        var store = String(entry && entry.store || 'unknown');
+        var status = String(entry && entry.lastSyncStatus || 'idle');
+        var dirty = entry && entry.dirty === true ? 'dirty' : 'clean';
+        var lastUpdate = entry && entry.localLastUpdate ? String(entry.localLastUpdate) : 'n/a';
+        return store + ': ' + status + ', ' + dirty + ', localLastUpdate=' + lastUpdate;
+      });
+
+      await window.KaPUI.ShowAlert({
+        title: 'Sync Manifest',
+        message: lines.join('\n')
+      });
+    } catch (error) {
+      await window.KaPUI.ShowAlert({
+        title: 'Manifest Read Failed',
+        message: error && error.message ? error.message : 'Unable to load manifest records.'
+      });
+    }
+  }
+
+  async function handlePreviewPayloadClick() {
+    if (!window.KaPGoogleDriveSyncService || typeof window.KaPGoogleDriveSyncService.buildLocalPayloadScaffold !== 'function') {
+      await window.KaPUI.ShowAlert({
+        title: 'Payload Preview Not Available',
+        message: 'Payload scaffold builder is not loaded.'
+      });
+      return;
+    }
+
+    try {
+      var payload = await window.KaPGoogleDriveSyncService.buildLocalPayloadScaffold({ includeRecords: false });
+      var storeNames = Object.keys(payload && payload.storesMeta || {});
+      var firstStores = storeNames.slice(0, 5).join(', ');
+      var message = 'schemaVersion=' + String(payload.schemaVersion)
+        + '\nappId=' + String(payload.appId)
+        + '\nenvironment=' + String(payload.environment)
+        + '\ngeneratedAt=' + String(payload.generatedAt)
+        + '\nstoreCount=' + String(storeNames.length)
+        + '\ntombstoneCount=' + String(Array.isArray(payload.tombstones) ? payload.tombstones.length : 0)
+        + '\nexampleStores=' + (firstStores || 'none');
+
+      await window.KaPUI.ShowAlert({
+        title: 'Payload Preview',
+        message: message
+      });
+    } catch (error) {
+      await window.KaPUI.ShowAlert({
+        title: 'Payload Preview Failed',
+        message: error && error.message ? error.message : 'Unable to build payload scaffold.'
+      });
+    }
   }
 
   async function handleExportClick(button) {

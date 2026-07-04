@@ -10,7 +10,11 @@
     CATEGORY_VIEW_BY_RECORD: 'categoryViewByRecord',
     TEXT_SIZE: 'textSize',
     THEME: 'theme',
-    UOM_GROUP_ORDER: 'uomGroupOrder'
+    UOM_GROUP_ORDER: 'uomGroupOrder',
+    SYNC_CONFLICT_MODE: 'syncConflictMode',
+    SYNC_ACCOUNT_LINK: 'syncAccountLink',
+    SYNC_STATUS: 'syncStatus',
+    SYNC_REMOTE_MODE: 'syncRemoteMode'
   };
 
   var defaults = {
@@ -29,7 +33,16 @@
     },
     textSize: 'small',
     theme: 'dark',
-    uomGroupOrder: []
+    uomGroupOrder: [],
+    syncConflictMode: 'askUser',
+    syncAccountLink: null,
+    syncRemoteMode: 'mock',
+    syncStatus: {
+      pendingLocalChanges: false,
+      lastSyncAt: null,
+      lastStatus: 'idle',
+      lastMessage: 'Not synced yet.'
+    }
   };
 
   function getKey(name) {

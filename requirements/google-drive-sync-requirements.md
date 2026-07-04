@@ -11,7 +11,7 @@ Define v1 requirements for linking a Google account and syncing core app data ac
 ## Confirmed Goals
 - Allow users to sign in with Google to link app data to a cloud account.
 - Keep IndexedDB as the local data store.
-- Make v1 sync user-triggered.
+- Make v1 sync automatic by default when the app is active and connected.
 - Show users when local changes are unsynced.
 - Sync core user data across devices for the same linked account.
 - Preserve local data when a user signs out.
@@ -20,20 +20,21 @@ Define v1 requirements for linking a Google account and syncing core app data ac
 ## Functional Requirements (Confirmed)
 1. The app provides a Google sign-in flow to link a user account.
 2. The app provides a sign-out action that does not delete local IndexedDB data.
-3. The app provides a user-triggered Sync action.
-4. The app indicates when local changes are pending sync.
-5. Sync includes core user data domains required to reconstruct user content on another device.
-6. Sync excludes device-local or transient app state.
-7. When offline, the app continues allowing local edits.
-8. If the user triggers sync while offline, the app shows clear feedback and keeps local edits unchanged.
-9. During sync, non-conflicting changes merge automatically.
-10. During sync, conflicts are detected when both sides changed the same record since the last successful sync checkpoint.
-11. Default conflict behavior is Ask User per conflict.
-12. Conflict settings include:
+3. The app automatically attempts sync when the app is active and online, including after local edits and reconnect events.
+4. The app may provide an optional user-triggered Sync action as a fallback.
+5. The app indicates when local changes are pending sync.
+6. Sync includes core user data domains required to reconstruct user content on another device.
+7. Sync excludes device-local or transient app state.
+8. When offline, the app continues allowing local edits.
+9. If sync is attempted while offline, the app shows clear feedback and keeps local edits unchanged.
+10. During sync, non-conflicting changes merge automatically.
+11. During sync, conflicts are detected when both sides changed the same record since the last successful sync checkpoint.
+12. Default conflict behavior is Ask User per conflict.
+13. Conflict settings include:
    - Ask User (default)
    - Prefer Local
    - Prefer Cloud
-13. A sync run produces user-visible completion feedback.
+14. A sync run produces user-visible completion feedback.
 
 ## Data Scope Requirements
 1. v1 syncs all core user data domains.
@@ -42,6 +43,7 @@ Define v1 requirements for linking a Google account and syncing core app data ac
    - Temporary runtime state.
    - Session/auth tokens.
 3. Synced data must round-trip without loss of fields that are currently persisted locally.
+4. v1 remote payload and local sync manifest must follow the contract in `requirements/google-drive-sync-data-contract.md`.
 
 ## Conflict Resolution Requirements
 1. Conflict prompts must identify the record in conflict in user-readable terms.
@@ -66,7 +68,7 @@ Define v1 requirements for linking a Google account and syncing core app data ac
 1. Settings should include a sync area showing account status and sync controls.
 2. Sync controls should include at least:
    - Link account / Sign in
-   - Sync now
+   - Sync now (optional fallback)
    - Sign out
    - Conflict mode selection
 3. The app should present concise status messaging for:
@@ -74,24 +76,25 @@ Define v1 requirements for linking a Google account and syncing core app data ac
    - Sync completed
    - Offline / sync unavailable
    - Conflicts requiring decisions
-4. v1 should optimize for low-friction manual sync while preserving clarity.
+4. v1 should optimize for low-friction automatic sync while preserving clarity.
 
 ## Non-Functional Requirements
 1. Local app usage must remain fully usable without cloud connectivity.
 2. Sync operations should fail safely without data loss.
 3. Sync behavior should be deterministic for the same local/cloud input state and conflict mode.
-4. v1 should provide a foundation that can later evolve to automatic sync.
+4. v1 automatic sync behavior should work consistently in standard browser contexts without requiring service-worker-only APIs.
 
 ## Out of Scope (v1)
-- Automatic background sync.
-- Real-time sync triggers.
+- Service-worker-only background sync while the app is fully closed.
+- Real-time push-triggered sync from external notifications.
 - Multi-provider cloud support beyond Google.
 - Cross-account data sharing.
 - Advanced conflict merge tooling beyond local vs cloud selection.
 
 ## Acceptance Checks
 - [ ] User can link a Google account.
-- [ ] User can manually trigger sync.
+- [ ] Sync runs automatically when app is active and online.
+- [ ] Optional Sync Now fallback (if present) works safely.
 - [ ] User sees an unsynced-change indicator after local edits.
 - [ ] User can continue editing while offline.
 - [ ] Sync while offline shows clear feedback and preserves local edits.
@@ -99,11 +102,11 @@ Define v1 requirements for linking a Google account and syncing core app data ac
 - [ ] Conflicting records prompt user choices in default mode.
 - [ ] Conflict mode setting supports Ask User, Prefer Local, and Prefer Cloud.
 - [ ] User can sign out without deleting local IndexedDB data.
-- [ ] Core user data syncs across devices after successful manual sync.
+- [ ] Core user data syncs across devices through automatic sync behavior.
 
 ## Open Questions
 - Which exact stores/record sets are included in "core user data" for first implementation order?
 - Should conflict prompts support an "apply this choice to all remaining conflicts" action in v1?
 - What exact UI pattern should be used for unsynced indicators (header badge, settings warning, timed notice, or combination)?
 - Should sync summary include per-domain counts (inserted, updated, unchanged, conflicted)?
-- Should v1 expose separate actions for pull-only and push-only, or only two-way sync now?
+- Should v1 expose separate actions for pull-only and push-only, or only automatic two-way sync plus optional manual fallback?

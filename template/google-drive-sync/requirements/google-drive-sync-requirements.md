@@ -42,6 +42,7 @@ Define v1 requirements for linking a Google account and syncing core app data ac
    - Temporary runtime state.
    - Session/auth tokens.
 3. Synced data must round-trip without loss of fields that are currently persisted locally.
+4. v1 remote payload and local sync manifest should follow `requirements/google-drive-sync-data-contract.md`.
 
 ## Conflict Resolution Requirements
 1. Conflict prompts must identify the record in conflict in user-readable terms.
