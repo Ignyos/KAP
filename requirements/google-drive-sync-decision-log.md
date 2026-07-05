@@ -10,6 +10,7 @@ Capture confirmed product decisions for Google account linking and cross-device 
 4. Default conflict behavior should ask the user which version to keep.
 5. Users should be able to sign out while keeping local IndexedDB data.
 6. IndexedDB remains the local source for offline-first operation.
+7. Google Cloud projects should be environment-separated for KAP sync: keep the existing `Ignyos KAP Sync POC` project for developer/testing workflows, and use a separate production project named `Ignyos KAP Sync`.
 
 ## Recommended Scope Decisions (Accepted)
 1. v1 should sync all core user data domains instead of a limited subset.

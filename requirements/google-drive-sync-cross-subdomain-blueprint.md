@@ -81,15 +81,17 @@ Define a reusable Google-login and Google-Drive sync pattern for multiple SPA ap
 
 ## Operations and Release Governance
 1. Treat OAuth and scope changes as production infrastructure changes.
-2. Require review for:
+2. For KAP environment governance, keep development/staging in the existing non-production project (`Ignyos KAP Sync POC`) and keep production in a separate project (`Ignyos KAP Sync`).
+3. Keep a reusable developer pipeline in the non-production project for future feature and onboarding work.
+4. Require review for:
    - New app OAuth client creation.
    - Scope changes.
    - Namespace/path convention changes.
-3. Track per-app dashboards:
+5. Track per-app dashboards:
    - Sync success rate.
    - Conflict rate.
    - Offline sync attempt rate.
-4. Keep rollback guidance per app release.
+6. Keep rollback guidance per app release.
 
 ## New Subdomain App Onboarding Checklist
 - [ ] Assign immutable app identifier.
@@ -111,5 +113,4 @@ Define a reusable Google-login and Google-Drive sync pattern for multiple SPA ap
 
 ## Open Questions
 - Should each app use separate OAuth consent-screen app names or a unified Ignyos product name?
-- Should dev and staging environments use separate Google Cloud projects or remain in one project with strict naming?
 - Should conflict prompts include an apply-to-all option as a shared standard in v1?
