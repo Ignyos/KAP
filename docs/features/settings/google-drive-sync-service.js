@@ -8,6 +8,8 @@
   var STORE_WRITE_CONFLICT_RETRY_LIMIT = 1;
   var SYNC_RECOVERY_RETRY_LIMIT = 2;
   var SYNC_RECOVERY_BACKOFF_MS = 250;
+  var GOOGLE_IDENTITY_SDK_WAIT_MS = 5000;
+  var GOOGLE_IDENTITY_SDK_POLL_MS = 100;
 
   var state = {
     autoSyncInitialized: false,
@@ -135,12 +137,92 @@
     return scopes.join(' ');
   }
 
-  function ensureGoogleIdentitySdk() {
+  function hasGoogleIdentitySdk() {
     if (window.google && window.google.accounts && window.google.accounts.oauth2) {
+      return true;
+    }
+
+    return false;
+  }
+
+  function getGoogleIdentitySdkScript() {
+    if (!document || typeof document.querySelector !== 'function') {
+      return null;
+    }
+
+    return document.querySelector('script[src*="accounts.google.com/gsi/client"]');
+  }
+
+  async function ensureGoogleIdentitySdk() {
+    if (hasGoogleIdentitySdk()) {
       return;
     }
 
-    throw new Error('Google Identity SDK is not loaded. Add https://accounts.google.com/gsi/client to the page.');
+    var sdkScript = getGoogleIdentitySdkScript();
+    if (!sdkScript) {
+      throw new Error('Google Identity SDK script tag is missing. Add https://accounts.google.com/gsi/client to the page.');
+    }
+
+    await new Promise(function (resolve, reject) {
+      var settled = false;
+      var pollId = null;
+      var timeoutId = null;
+
+      function cleanup() {
+        if (pollId) {
+          clearInterval(pollId);
+          pollId = null;
+        }
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        sdkScript.removeEventListener('error', onScriptError);
+      }
+
+      function resolveOnce() {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        resolve();
+      }
+
+      function rejectOnce(error) {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        reject(error);
+      }
+
+      function onScriptError() {
+        rejectOnce(new Error('Google Identity SDK failed to load. Check network access and blockers for https://accounts.google.com/gsi/client.'));
+      }
+
+      if (hasGoogleIdentitySdk()) {
+        resolveOnce();
+        return;
+      }
+
+      sdkScript.addEventListener('error', onScriptError);
+
+      pollId = setInterval(function () {
+        if (hasGoogleIdentitySdk()) {
+          resolveOnce();
+        }
+      }, GOOGLE_IDENTITY_SDK_POLL_MS);
+
+      timeoutId = setTimeout(function () {
+        rejectOnce(new Error('Google Identity SDK did not initialize in time. Check network access and blockers for https://accounts.google.com/gsi/client.'));
+      }, GOOGLE_IDENTITY_SDK_WAIT_MS);
+    });
+
+    if (!hasGoogleIdentitySdk()) {
+      throw new Error('Google Identity SDK is not available. Check network access and blockers for https://accounts.google.com/gsi/client.');
+    }
   }
 
   function setGoogleAuthToken(tokenResponse) {
@@ -176,7 +258,7 @@
   }
 
   async function requestGoogleAccessToken(promptMode) {
-    ensureGoogleIdentitySdk();
+    await ensureGoogleIdentitySdk();
 
     var clientId = getGoogleClientId();
     if (!clientId) {

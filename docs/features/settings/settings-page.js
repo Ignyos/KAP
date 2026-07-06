@@ -66,11 +66,14 @@
     return 'Pending local changes are ready to sync.';
   }
 
-  function formatSyncDiagnostics(diag) {
+  function formatSyncDiagnostics(diag, status) {
     var diagnostics = diag || {};
     var retryCount = Number(diagnostics.lastRetryCount || 0);
     var recovered = diagnostics.lastRecoveredFromConflict === true ? 'yes' : 'no';
     var failure = diagnostics.lastFailureReason ? String(diagnostics.lastFailureReason) : 'none';
+    if (failure === 'none' && status && status.lastStatus === 'error' && status.lastMessage) {
+      failure = String(status.lastMessage);
+    }
     return 'Diagnostics: retries=' + String(retryCount)
       + ' | recovered=' + recovered
       + ' | lastFailure=' + failure;
@@ -109,7 +112,7 @@
 
     if (syncUiRefs.diagnostics) {
       var diagnostics = service.getSyncDiagnostics ? service.getSyncDiagnostics() : null;
-      syncUiRefs.diagnostics.textContent = formatSyncDiagnostics(diagnostics);
+      syncUiRefs.diagnostics.textContent = formatSyncDiagnostics(diagnostics, status);
     }
 
     if (syncUiRefs.syncButton) {
