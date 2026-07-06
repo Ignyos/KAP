@@ -4,6 +4,8 @@
   var CONFLICT_MODE_KEY = window.KaPSettings.KEYS.SYNC_CONFLICT_MODE;
   var AUTO_SYNC_DEBOUNCE_MS = 20000;
   var FOCUS_SYNC_COOLDOWN_MS = 60000;
+  var SYNC_RUN_TIMEOUT_MS = 45000;
+  var STORE_WRITE_CONFLICT_RETRY_LIMIT = 1;
 
   var state = {
     autoSyncInitialized: false,
@@ -769,6 +771,40 @@
     return remoteAdapter.writePayload(context, syntheticPayload, options || {});
   }
 
+  async function writeStoreWithConflictRetry(remoteAdapter, context, storeName, records, expectedRevision, manifestMeta) {
+    var attempt = 0;
+    var nextExpectedRevision = expectedRevision == null ? null : String(expectedRevision);
+
+    while (attempt <= STORE_WRITE_CONFLICT_RETRY_LIMIT) {
+      var result = await writeRemoteStore(
+        remoteAdapter,
+        context,
+        storeName,
+        records,
+        { expectedRevision: nextExpectedRevision },
+        manifestMeta
+      );
+
+      if (!result || result.ok === true || result.conflict !== true) {
+        return result;
+      }
+
+      if (attempt >= STORE_WRITE_CONFLICT_RETRY_LIMIT) {
+        return result;
+      }
+
+      nextExpectedRevision = result.revision == null ? null : String(result.revision);
+      attempt += 1;
+    }
+
+    return {
+      ok: false,
+      conflict: true,
+      revision: null,
+      message: 'Remote revision changed before write completed.'
+    };
+  }
+
   async function markManifestAfterPlannedSync(plan, syncedAtIso, remoteStoresMeta, localPayloadSummary) {
     var effectiveRemoteStoresMeta = remoteStoresMeta && typeof remoteStoresMeta === 'object'
       ? remoteStoresMeta
@@ -1291,12 +1327,12 @@
           ? String(remoteStoresMeta[pushStoreName].cloudRevision)
           : null;
 
-        var storeWriteResult = await writeRemoteStore(
+        var storeWriteResult = await writeStoreWithConflictRetry(
           remoteAdapter,
           context,
           pushStoreName,
           sortedLocalRecords,
-          { expectedRevision: expectedStoreRevision },
+          expectedStoreRevision,
           remoteStoresMeta
         );
 
@@ -1421,6 +1457,41 @@
     };
   }
 
+  async function executeSyncRunWithTimeout(runOptions) {
+    var timeoutId = null;
+    var timeoutPromise = new Promise(function (resolve) {
+      timeoutId = setTimeout(function () {
+        resolve({
+          ok: false,
+          timedOut: true,
+          message: 'Sync timed out. Try again.'
+        });
+      }, SYNC_RUN_TIMEOUT_MS);
+    });
+
+    try {
+      var result = await Promise.race([
+        executeSyncRun(runOptions),
+        timeoutPromise
+      ]);
+
+      if (result && result.timedOut === true) {
+        await markManifestError(result.message);
+        setStatus({
+          pendingLocalChanges: true,
+          lastStatus: 'error',
+          lastMessage: 'Sync failed. Try again.'
+        });
+      }
+
+      return result;
+    } finally {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
+    }
+  }
+
   async function syncNow(options) {
     var runOptions = options && typeof options === 'object' ? options : {};
     if (state.syncInFlight) {
@@ -1429,11 +1500,11 @@
     }
 
     state.syncInFlight = (async function () {
-      var latestResult = await executeSyncRun(runOptions);
+      var latestResult = await executeSyncRunWithTimeout(runOptions);
       while (state.queuedSyncRunOptions) {
         var nextRun = state.queuedSyncRunOptions;
         state.queuedSyncRunOptions = null;
-        latestResult = await executeSyncRun(nextRun);
+        latestResult = await executeSyncRunWithTimeout(nextRun);
       }
 
       return latestResult;
