@@ -670,13 +670,26 @@
     return match[1] + '-' + match[2] + '-' + match[3] + ' ' + match[4] + ':' + match[5];
   }
 
+  function getBuildEnvironmentLabel() {
+    var host = String(window.location && window.location.hostname || '').toLowerCase();
+    if (host === 'kap-dev.ignyos.com') {
+      return 'dev';
+    }
+    if (host === 'kap.ignyos.com') {
+      return 'prod';
+    }
+    return host || 'local';
+  }
+
   async function handleAboutMenuClick() {
+    var version = getCurrentReleaseVersion();
+    var buildLabel = getBuildEnvironmentLabel();
     await window.KaPUI.ShowAboutModal({
       title: 'About Kitchen & Pantry',
       companyName: 'Ignyos',
       companyUrl: 'https://ignyos.com',
       releaseNotesUrl: 'https://github.com/Ignyos/KAP/releases',
-      releaseVersion: getCurrentReleaseVersion()
+      releaseVersion: version + ' (' + buildLabel + ')'
     });
   }
 
