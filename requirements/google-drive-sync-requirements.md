@@ -110,3 +110,43 @@ Define v1 requirements for linking a Google account and syncing core app data ac
 - What exact UI pattern should be used for unsynced indicators (header badge, settings warning, timed notice, or combination)?
 - Should sync summary include per-domain counts (inserted, updated, unchanged, conflicted)?
 - Should v1 expose separate actions for pull-only and push-only, or only automatic two-way sync plus optional manual fallback?
+
+## Sync UX Smoothing Plan (Confirmed)
+This plan captures observed UX friction and defines the confirmed v1 UX behavior.
+
+### Observed Friction
+- Sync Now click appears to do nothing.
+- "Local changes are pending sync" appears without clear actionable feedback.
+- Automatic trigger cadence is not yet explicitly confirmed.
+
+### Proposed UX Behavior
+1. Sync Now should always produce immediate visible state and a final visible result.
+2. Pending-sync messaging should include concise reason/status details when sync cannot proceed.
+3. Automatic sync should use explicit trigger policy instead of implicit behavior.
+
+### Confirmed Trigger Policy
+- Post-edit debounced trigger.
+- App startup trigger when pending changes exist.
+- App focus/reconnect triggers when pending changes exist.
+- Manual Sync Now fallback always available.
+- Run coalescing so only one sync run is active at a time.
+
+### Confirmed Default Trigger Cadence
+- Post-edit debounce: 20 seconds after last local write.
+- Startup trigger: one sync after app startup when pending changes exist.
+- Focus trigger: one sync on focus when pending changes exist and last sync attempt is older than 60 seconds.
+- Reconnect trigger: one sync when network connectivity is restored and pending changes exist.
+- Coalescing: one active sync plus one queued follow-up run maximum.
+
+### Confirmed Default Sync Status Text
+- Sync starting: "Sync starting..."
+- Sync in progress: "Sync in progress..."
+- Sync complete: "Sync complete"
+- Offline blocked: "Offline. Changes will sync when reconnected."
+- Account blocked: "Sign in to sync."
+- Sync failure: "Sync failed. Try again."
+
+### Proposed Acceptance Additions
+- Sync Now click always surfaces progress or a clear blocked reason.
+- Pending-sync status clears only after successful sync completion.
+- Repeated Sync Now clicks while syncing do not create overlapping sync runs.

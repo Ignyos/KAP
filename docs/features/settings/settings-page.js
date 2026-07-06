@@ -24,6 +24,84 @@
     { value: 'googleDrive', label: 'Google Drive' }
   ];
 
+  var syncUiRefs = {
+    accountStatus: null,
+    syncStatus: null,
+    pendingDetails: null,
+    lastSync: null,
+    syncButton: null
+  };
+
+  function formatSyncTimestamp(value) {
+    if (!value) {
+      return 'Never';
+    }
+
+    var parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) {
+      return 'Unknown';
+    }
+
+    return parsed.toLocaleString();
+  }
+
+  function getSyncPendingDetail(status, accountLinked) {
+    if (!status || status.pendingLocalChanges !== true) {
+      return 'No local changes pending sync.';
+    }
+
+    if (!accountLinked) {
+      return 'Blocked: account not linked.';
+    }
+
+    if (status.lastStatus === 'offline') {
+      return 'Blocked: offline.';
+    }
+
+    if (status.lastStatus === 'syncing') {
+      return 'Sync run is active.';
+    }
+
+    return 'Pending local changes are ready to sync.';
+  }
+
+  function refreshSyncUiState(overrideMessage) {
+    var service = window.KaPGoogleDriveSyncService;
+    if (!service) {
+      return;
+    }
+
+    var account = service.getAccountLink ? service.getAccountLink() : null;
+    var status = service.getStatus ? service.getStatus() : null;
+    var syncing = service.isSyncInProgress ? service.isSyncInProgress() : false;
+
+    if (syncUiRefs.accountStatus) {
+      syncUiRefs.accountStatus.textContent = account
+        ? 'Linked account: ' + account.email
+        : 'No linked account.';
+    }
+
+    if (syncUiRefs.syncStatus) {
+      syncUiRefs.syncStatus.textContent = overrideMessage
+        || (status && status.lastMessage ? status.lastMessage : 'Sync is not configured yet.');
+    }
+
+    if (syncUiRefs.pendingDetails) {
+      syncUiRefs.pendingDetails.textContent = getSyncPendingDetail(status, !!account);
+    }
+
+    if (syncUiRefs.lastSync) {
+      var resultLabel = status && status.lastStatus ? String(status.lastStatus) : 'idle';
+      syncUiRefs.lastSync.textContent = 'Last sync: ' + formatSyncTimestamp(status && status.lastSyncAt)
+        + ' | Result: ' + resultLabel;
+    }
+
+    if (syncUiRefs.syncButton) {
+      syncUiRefs.syncButton.disabled = !account || syncing;
+      syncUiRefs.syncButton.textContent = syncing ? 'Syncing...' : 'Sync Now';
+    }
+  }
+
   async function renderInto(container, hooks) {
     var section = document.createElement('section');
     section.className = 'settings-shell';
@@ -71,6 +149,7 @@
     section.appendChild(body);
 
     container.replaceChildren(section);
+    refreshSyncUiState();
   }
 
   function buildTextSizeRow() {
@@ -212,6 +291,7 @@
       ? 'Linked account: ' + account.email
       : 'No linked account.';
     headingWrap.appendChild(accountStatus);
+    syncUiRefs.accountStatus = accountStatus;
 
     var syncStatus = document.createElement('p');
     syncStatus.className = 'settings-row-note settings-row-note--muted';
@@ -219,6 +299,20 @@
       ? status.lastMessage
       : 'Sync is not configured yet.';
     headingWrap.appendChild(syncStatus);
+    syncUiRefs.syncStatus = syncStatus;
+
+    var pendingDetails = document.createElement('p');
+    pendingDetails.className = 'settings-row-note settings-row-note--muted';
+    pendingDetails.textContent = getSyncPendingDetail(status, !!account);
+    headingWrap.appendChild(pendingDetails);
+    syncUiRefs.pendingDetails = pendingDetails;
+
+    var lastSync = document.createElement('p');
+    lastSync.className = 'settings-row-note settings-row-note--muted';
+    lastSync.textContent = 'Last sync: ' + formatSyncTimestamp(status && status.lastSyncAt)
+      + ' | Result: ' + String(status && status.lastStatus ? status.lastStatus : 'idle');
+    headingWrap.appendChild(lastSync);
+    syncUiRefs.lastSync = lastSync;
 
     var debugSummary = document.createElement('p');
     debugSummary.className = 'settings-row-note settings-row-note--muted';
@@ -253,10 +347,11 @@
     syncButton.type = 'button';
     syncButton.className = 'settings-action-button';
     syncButton.textContent = 'Sync Now';
-    syncButton.disabled = !account;
+    syncButton.disabled = !account || (service && service.isSyncInProgress && service.isSyncInProgress());
     syncButton.addEventListener('click', function () {
       handleSyncNowClick();
     });
+    syncUiRefs.syncButton = syncButton;
 
     var signOutButton = document.createElement('button');
     signOutButton.type = 'button';
@@ -454,12 +549,33 @@
       return;
     }
 
-    var result = await window.KaPGoogleDriveSyncService.syncNow();
-    await window.KaPUI.ShowAlert({
-      title: result && result.ok ? 'Sync Complete' : 'Sync Not Completed',
-      message: result && result.message ? result.message : 'Unable to run sync right now.'
-    });
-    window.location.reload();
+    refreshSyncUiState('Sync starting...');
+
+    try {
+      var syncPromise = window.KaPGoogleDriveSyncService.syncNow({
+        trigger: 'manual',
+        reason: 'sync-now-button',
+        silent: false
+      });
+      refreshSyncUiState('Sync in progress...');
+      var result = await syncPromise;
+      refreshSyncUiState();
+
+      if (window.KaPUI && typeof window.KaPUI.ShowTimedNotice === 'function') {
+        window.KaPUI.ShowTimedNotice({
+          title: result && result.ok ? 'Sync complete' : 'Sync not completed',
+          message: result && result.message ? result.message : 'Unable to run sync right now.',
+          durationMs: 2400,
+          isError: !(result && result.ok)
+        });
+      }
+    } catch (error) {
+      refreshSyncUiState('Sync failed. Try again.');
+      await window.KaPUI.ShowAlert({
+        title: 'Sync Failed',
+        message: error && error.message ? error.message : 'Unable to run sync right now.'
+      });
+    }
   }
 
   async function handleSyncSignOutClick() {

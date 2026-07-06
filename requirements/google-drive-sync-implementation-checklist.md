@@ -139,6 +139,51 @@ Exit criteria:
 - [ ] DB/service integration to mark local writes as pending sync in synced domains.
 - [ ] UI modal/prompt for Ask User conflict resolution.
 
+## Sync UX Smoothing Plan (Confirmed Defaults)
+Goal: Make sync behavior obvious, predictable, and actionable in settings.
+
+### A) Sync Now User Feedback
+- [ ] On Sync Now click, immediately show a visible "Sync requested" or "Sync starting" status.
+- [ ] Disable Sync Now while a sync run is active and re-enable when complete/fail/offline-blocked.
+- [ ] Ensure every Sync Now attempt resolves to one visible outcome: In progress, Completed, Offline, or Failed.
+- [ ] Show `lastSyncAt` and `lastSyncResult` in the Google Drive Sync settings area.
+
+### B) Pending-Changes Clarity
+- [ ] If pending changes exist, show a reason/detail line (for example: pending stores count, offline blocked, account not linked).
+- [ ] Ensure "Local changes are pending sync" is cleared only after a successful sync checkpoint update.
+- [ ] Ensure pending state is not cleared on failed/offline/no-account sync attempts.
+
+### C) Trigger Policy (Confirmed)
+- [ ] Implement hybrid trigger policy:
+  - Post-edit debounced sync (for example 15-30 seconds after writes).
+  - App startup sync when pending changes exist.
+  - App focus sync when pending changes exist.
+  - Reconnect sync when pending changes exist.
+  - Manual Sync Now fallback always available.
+- [ ] Implement run coalescing behavior so overlapping triggers result in at most one active sync run.
+
+### E) Default Policy (Confirmed)
+- [ ] Use post-edit debounce default of 20 seconds after the most recent write.
+- [ ] On app startup, run sync once after initial app load when pending changes exist.
+- [ ] On app focus, run sync when pending changes exist and the last sync attempt is older than 60 seconds.
+- [ ] On reconnect, run sync when pending changes exist after connectivity is restored.
+- [ ] Keep Sync Now always available as manual fallback.
+- [ ] Enforce at most one active sync run; if new triggers arrive while syncing, queue exactly one follow-up run.
+
+### F) Default Status Text (Confirmed)
+- [ ] Sync Now click: show "Sync starting..." immediately.
+- [ ] Active run: show "Sync in progress...".
+- [ ] Successful completion: show "Sync complete" and update last sync time.
+- [ ] Offline blocked: show "Offline. Changes will sync when reconnected.".
+- [ ] Account blocked: show "Sign in to sync.".
+- [ ] Failed run: show "Sync failed. Try again.".
+
+### D) UX Validation Checks
+- [ ] Sync Now while online shows progress and completion feedback.
+- [ ] Sync Now while offline shows clear non-destructive offline feedback.
+- [ ] Offline edits keep pending state; reconnect triggers sync and clears pending on success.
+- [ ] Repeated Sync Now clicks during active sync do not start parallel runs.
+
 ## Validation Checklist
 - [ ] Sign in succeeds and account status is shown.
 - [ ] Sign out succeeds and local records remain available.

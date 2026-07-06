@@ -2,12 +2,15 @@
   var ACCOUNT_KEY = window.KaPSettings.KEYS.SYNC_ACCOUNT_LINK;
   var STATUS_KEY = window.KaPSettings.KEYS.SYNC_STATUS;
   var CONFLICT_MODE_KEY = window.KaPSettings.KEYS.SYNC_CONFLICT_MODE;
-  var AUTO_SYNC_DEBOUNCE_MS = 2500;
+  var AUTO_SYNC_DEBOUNCE_MS = 20000;
+  var FOCUS_SYNC_COOLDOWN_MS = 60000;
 
   var state = {
     autoSyncInitialized: false,
     autoSyncTimer: null,
     syncInFlight: null,
+    queuedSyncRunOptions: null,
+    lastSyncAttemptAtMs: 0,
     googleAuth: {
       accessToken: null,
       expiresAtMs: 0,
@@ -31,7 +34,8 @@
     'account-linked': true,
     startup: true,
     'remote-mode-change': true,
-    online: true
+    online: true,
+    reconnect: true
   };
 
   function getStoreName(key, fallback) {
@@ -949,6 +953,45 @@
     return next;
   }
 
+  function hasPendingLocalChanges() {
+    return getStatus().pendingLocalChanges === true;
+  }
+
+  function shouldAttemptAutoSync(reason) {
+    var triggerReason = String(reason || 'scheduled');
+    if (triggerReason === 'account-linked' || triggerReason === 'remote-mode-change') {
+      return true;
+    }
+
+    return hasPendingLocalChanges();
+  }
+
+  function shouldRunFocusAutoSync() {
+    if (!hasPendingLocalChanges()) {
+      return false;
+    }
+
+    var elapsed = Date.now() - Number(state.lastSyncAttemptAtMs || 0);
+    return elapsed >= FOCUS_SYNC_COOLDOWN_MS;
+  }
+
+  function queueSyncRun(runOptions) {
+    if (!runOptions || typeof runOptions !== 'object') {
+      return;
+    }
+
+    if (!state.queuedSyncRunOptions) {
+      state.queuedSyncRunOptions = Object.assign({}, runOptions);
+      return;
+    }
+
+    state.queuedSyncRunOptions = Object.assign({}, state.queuedSyncRunOptions, {
+      trigger: runOptions.trigger || state.queuedSyncRunOptions.trigger,
+      reason: runOptions.reason || state.queuedSyncRunOptions.reason,
+      silent: state.queuedSyncRunOptions.silent && runOptions.silent !== false
+    });
+  }
+
   function getConflictMode() {
     var mode = String(window.KaPSettings.get(CONFLICT_MODE_KEY) || CONFLICT_MODES.ASK_USER);
     if (mode !== CONFLICT_MODES.ASK_USER && mode !== CONFLICT_MODES.PREFER_LOCAL && mode !== CONFLICT_MODES.PREFER_CLOUD) {
@@ -1035,6 +1078,14 @@
     }
 
     var triggerReason = String(reason || 'scheduled');
+    if (triggerReason === 'focus' && !shouldRunFocusAutoSync()) {
+      return Promise.resolve(false);
+    }
+
+    if (!shouldAttemptAutoSync(triggerReason)) {
+      return Promise.resolve(false);
+    }
+
     var immediate = shouldRunImmediateAutoSync(triggerReason);
     if (immediate) {
       clearScheduledAutoSync();
@@ -1066,7 +1117,7 @@
     state.autoSyncInitialized = true;
 
     window.addEventListener('online', function () {
-      scheduleAutoSync('online');
+      scheduleAutoSync('reconnect');
     });
 
     window.addEventListener('focus', function () {
@@ -1075,7 +1126,7 @@
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
-        scheduleAutoSync('visible');
+        scheduleAutoSync('focus');
       }
     });
 
@@ -1092,79 +1143,81 @@
     scheduleAutoSync('local-change');
   }
 
-  async function syncNow(options) {
-    var runOptions = options && typeof options === 'object' ? options : {};
-    if (state.syncInFlight) {
-      return state.syncInFlight;
+  async function executeSyncRun(runOptions) {
+    state.lastSyncAttemptAtMs = Date.now();
+
+    var account = getAccountLink();
+    if (!account) {
+      setStatus({
+        pendingLocalChanges: hasPendingLocalChanges(),
+        lastStatus: 'blocked',
+        lastMessage: 'Sign in to sync.'
+      });
+      return {
+        ok: false,
+        message: 'Sign in to sync.'
+      };
     }
 
-    state.syncInFlight = (async function () {
-      var account = getAccountLink();
-      if (!account) {
-        return {
-          ok: false,
-          message: 'Link a Google account before syncing.'
-        };
-      }
-
-      var remoteAdapter = getRemoteAdapter();
-      if (!remoteAdapter) {
-        setStatus({
-          lastStatus: 'error',
-          lastMessage: 'Sync adapter is not configured for mode: ' + getRemoteMode() + '.'
-        });
-        await markManifestError('Sync adapter is not configured for mode: ' + getRemoteMode() + '.');
-        return {
-          ok: false,
-          message: 'Sync adapter is not configured for mode: ' + getRemoteMode() + '.'
-        };
-      }
-
-      if (getRemoteMode() === REMOTE_MODES.GOOGLE_DRIVE && !hasValidGoogleAccessToken()) {
-        try {
-          await ensureGoogleAccessToken();
-        } catch (tokenError) {
-          var tokenErrorMessage = tokenError && tokenError.message ? tokenError.message : 'Google authentication is required before syncing.';
-          await markManifestError(tokenErrorMessage);
-          setStatus({
-            pendingLocalChanges: true,
-            lastStatus: 'error',
-            lastMessage: tokenErrorMessage
-          });
-          return {
-            ok: false,
-            message: tokenErrorMessage
-          };
-        }
-      }
-
+    var remoteAdapter = getRemoteAdapter();
+    if (!remoteAdapter) {
+      var missingAdapterMessage = 'Sync adapter is not configured for mode: ' + getRemoteMode() + '.';
       setStatus({
-        lastStatus: 'syncing',
-        lastMessage: runOptions.trigger === 'auto'
-          ? 'Syncing changes automatically...'
-          : 'Syncing changes...'
+        pendingLocalChanges: hasPendingLocalChanges(),
+        lastStatus: 'error',
+        lastMessage: 'Sync failed. Try again.'
       });
+      await markManifestError(missingAdapterMessage);
+      return {
+        ok: false,
+        message: missingAdapterMessage
+      };
+    }
 
-      if (navigator && navigator.onLine === false) {
+    if (navigator && navigator.onLine === false) {
+      setStatus({
+        pendingLocalChanges: hasPendingLocalChanges(),
+        lastStatus: 'offline',
+        lastMessage: 'Offline. Changes will sync when reconnected.'
+      });
+      return {
+        ok: false,
+        message: 'Offline. Changes will sync when reconnected.'
+      };
+    }
+
+    if (getRemoteMode() === REMOTE_MODES.GOOGLE_DRIVE && !hasValidGoogleAccessToken()) {
+      try {
+        await ensureGoogleAccessToken();
+      } catch (tokenError) {
+        var tokenErrorMessage = tokenError && tokenError.message ? tokenError.message : 'Sign in to sync.';
+        await markManifestError(tokenErrorMessage);
         setStatus({
-          lastStatus: 'offline',
-          lastMessage: 'Sync unavailable while offline. Local edits were kept unchanged.'
+          pendingLocalChanges: true,
+          lastStatus: 'error',
+          lastMessage: 'Sign in to sync.'
         });
         return {
           ok: false,
-          message: 'Sync unavailable while offline. Local edits were kept unchanged.'
+          message: tokenErrorMessage
         };
       }
+    }
 
-      var context = buildRemoteContext(account);
-      var remoteManifestState = await readRemoteManifest(remoteAdapter, context);
+    setStatus({
+      lastStatus: 'syncing',
+      lastMessage: 'Sync in progress...'
+    });
+
+    var context = buildRemoteContext(account);
+    var remoteManifestState = await readRemoteManifest(remoteAdapter, context);
       if (remoteManifestState && remoteManifestState.unavailable === true) {
         var unavailableMessage = remoteManifestState.message || 'Selected remote adapter is unavailable.';
         await markManifestError(unavailableMessage);
         setStatus({
           pendingLocalChanges: true,
           lastStatus: 'error',
-          lastMessage: unavailableMessage
+          lastMessage: 'Sync failed. Try again.'
         });
         return {
           ok: false,
@@ -1194,7 +1247,7 @@
             setStatus({
               pendingLocalChanges: true,
               lastStatus: 'error',
-              lastMessage: unavailableReadMessage
+              lastMessage: 'Sync failed. Try again.'
             });
             return {
               ok: false,
@@ -1254,7 +1307,7 @@
             setStatus({
               pendingLocalChanges: true,
               lastStatus: 'error',
-              lastMessage: unavailableWriteMessage
+              lastMessage: 'Sync failed. Try again.'
             });
 
             return {
@@ -1271,7 +1324,7 @@
           setStatus({
             pendingLocalChanges: true,
             lastStatus: 'conflict',
-            lastMessage: conflictMessage
+            lastMessage: 'Sync failed. Try again.'
           });
 
           return {
@@ -1323,7 +1376,7 @@
             setStatus({
               pendingLocalChanges: true,
               lastStatus: 'error',
-              lastMessage: unavailableManifestMessage
+              lastMessage: 'Sync failed. Try again.'
             });
 
             return {
@@ -1340,7 +1393,7 @@
           setStatus({
             pendingLocalChanges: true,
             lastStatus: 'conflict',
-            lastMessage: manifestConflictMessage
+            lastMessage: 'Sync failed. Try again.'
           });
 
           return {
@@ -1350,26 +1403,40 @@
         }
       }
 
-      var syncedAtIso = manifestWriteResult && manifestWriteResult.updatedAt
-        ? String(manifestWriteResult.updatedAt)
-        : new Date().toISOString();
-      await markManifestAfterPlannedSync(plan, syncedAtIso, nextRemoteStoresMeta, localPayloadSummary);
+    var syncedAtIso = manifestWriteResult && manifestWriteResult.updatedAt
+      ? String(manifestWriteResult.updatedAt)
+      : new Date().toISOString();
+    await markManifestAfterPlannedSync(plan, syncedAtIso, nextRemoteStoresMeta, localPayloadSummary);
 
-      setStatus({
-        pendingLocalChanges: false,
-        lastSyncAt: syncedAtIso,
-        lastStatus: 'completed',
-        lastMessage: runOptions.trigger === 'auto'
-          ? 'Automatic sync completed.'
-          : 'Sync completed.'
-      });
+    setStatus({
+      pendingLocalChanges: false,
+      lastSyncAt: syncedAtIso,
+      lastStatus: 'completed',
+      lastMessage: 'Sync complete'
+    });
 
-      return {
-        ok: true,
-        message: runOptions.trigger === 'auto'
-          ? 'Automatic sync completed.'
-          : 'Sync completed.'
-      };
+    return {
+      ok: true,
+      message: 'Sync complete'
+    };
+  }
+
+  async function syncNow(options) {
+    var runOptions = options && typeof options === 'object' ? options : {};
+    if (state.syncInFlight) {
+      queueSyncRun(runOptions);
+      return state.syncInFlight;
+    }
+
+    state.syncInFlight = (async function () {
+      var latestResult = await executeSyncRun(runOptions);
+      while (state.queuedSyncRunOptions) {
+        var nextRun = state.queuedSyncRunOptions;
+        state.queuedSyncRunOptions = null;
+        latestResult = await executeSyncRun(nextRun);
+      }
+
+      return latestResult;
     })();
 
     try {
@@ -1377,6 +1444,10 @@
     } finally {
       state.syncInFlight = null;
     }
+  }
+
+  function isSyncInProgress() {
+    return !!state.syncInFlight;
   }
 
   window.KaPGoogleDriveSyncService = {
@@ -1396,6 +1467,7 @@
     getManifestRecords: getManifestRecords,
     buildLocalPayloadScaffold: buildLocalPayloadScaffold,
     getSyncDebugSnapshot: getSyncDebugSnapshot,
-    syncNow: syncNow
+    syncNow: syncNow,
+    isSyncInProgress: isSyncInProgress
   };
 })();

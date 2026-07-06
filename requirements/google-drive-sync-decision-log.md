@@ -11,6 +11,8 @@ Capture confirmed product decisions for Google account linking and cross-device 
 5. Users should be able to sign out while keeping local IndexedDB data.
 6. IndexedDB remains the local source for offline-first operation.
 7. Google Cloud projects should be environment-separated for KAP sync: keep the existing `Ignyos KAP Sync POC` project for developer/testing workflows, and use a separate production project named `Ignyos KAP Sync`.
+8. Sync UX defaults are confirmed as: 20-second post-write debounce, startup sync when pending, focus sync with a 60-second cooldown when pending, reconnect sync when pending, and one active plus one queued run maximum.
+9. Sync status text defaults are confirmed as: "Sync starting...", "Sync in progress...", "Sync complete", "Offline. Changes will sync when reconnected.", "Sign in to sync.", and "Sync failed. Try again.".
 
 ## Recommended Scope Decisions (Accepted)
 1. v1 should sync all core user data domains instead of a limited subset.
@@ -30,6 +32,12 @@ Capture confirmed product decisions for Google account linking and cross-device 
 3. Whether v1 should expose optional manual Sync Now fallback in settings.
 4. Whether v1 should support manual pull-only and push-only actions in addition to automatic two-way sync.
 5. How much sync history detail should be shown to the user after each run.
+
+## Active UX Smoothing Work (In Progress)
+1. Add immediate and final status feedback for every Sync Now click.
+2. Make pending-sync state actionable with clear blocked reasons when sync cannot run.
+3. Implement confirmed trigger policy (post-edit debounce, startup, focus, reconnect) with run coalescing.
+4. Implement confirmed status text defaults and verify consistency across all sync entry points.
 
 ## Next Step
 Use these decisions as the baseline for the v1 requirements document and implementation planning.
