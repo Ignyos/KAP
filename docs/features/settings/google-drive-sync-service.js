@@ -6,6 +6,8 @@
   var FOCUS_SYNC_COOLDOWN_MS = 60000;
   var SYNC_RUN_TIMEOUT_MS = 45000;
   var STORE_WRITE_CONFLICT_RETRY_LIMIT = 1;
+  var SYNC_RECOVERY_RETRY_LIMIT = 2;
+  var SYNC_RECOVERY_BACKOFF_MS = 250;
 
   var state = {
     autoSyncInitialized: false,
@@ -13,6 +15,12 @@
     syncInFlight: null,
     queuedSyncRunOptions: null,
     lastSyncAttemptAtMs: 0,
+    syncDiagnostics: {
+      lastRetryCount: 0,
+      lastFailureReason: null,
+      lastAttemptAt: null,
+      lastRecoveredFromConflict: false
+    },
     googleAuth: {
       accessToken: null,
       expiresAtMs: 0,
@@ -925,6 +933,7 @@
     return {
       manifest: manifest,
       dirtyCount: dirtyCount,
+      diagnostics: getSyncDiagnostics(),
       selectedRemoteMode: getRemoteMode(),
       adapterMode: remoteAdapter && typeof remoteAdapter.getMode === 'function' ? remoteAdapter.getMode() : 'not-configured',
       remoteRevision: remoteState && remoteState.revision ? remoteState.revision : null,
@@ -1026,6 +1035,36 @@
       reason: runOptions.reason || state.queuedSyncRunOptions.reason,
       silent: state.queuedSyncRunOptions.silent && runOptions.silent !== false
     });
+  }
+
+  function sleep(ms) {
+    return new Promise(function (resolve) {
+      setTimeout(resolve, Number(ms) || 0);
+    });
+  }
+
+  function getSyncDiagnostics() {
+    var current = state.syncDiagnostics || {};
+    return {
+      lastRetryCount: Number(current.lastRetryCount || 0),
+      lastFailureReason: current.lastFailureReason ? String(current.lastFailureReason) : null,
+      lastAttemptAt: current.lastAttemptAt ? String(current.lastAttemptAt) : null,
+      lastRecoveredFromConflict: current.lastRecoveredFromConflict === true
+    };
+  }
+
+  function setSyncDiagnostics(patch) {
+    var current = getSyncDiagnostics();
+    state.syncDiagnostics = {
+      lastRetryCount: patch && patch.lastRetryCount != null ? Number(patch.lastRetryCount || 0) : current.lastRetryCount,
+      lastFailureReason: patch && patch.lastFailureReason !== undefined ? patch.lastFailureReason : current.lastFailureReason,
+      lastAttemptAt: patch && patch.lastAttemptAt !== undefined ? patch.lastAttemptAt : current.lastAttemptAt,
+      lastRecoveredFromConflict: patch && patch.lastRecoveredFromConflict != null
+        ? patch.lastRecoveredFromConflict === true
+        : current.lastRecoveredFromConflict
+    };
+
+    return getSyncDiagnostics();
   }
 
   function getConflictMode() {
@@ -1365,6 +1404,7 @@
 
           return {
             ok: false,
+            recoverableConflict: true,
             message: conflictMessage
           };
         }
@@ -1434,6 +1474,7 @@
 
           return {
             ok: false,
+            recoverableConflict: true,
             message: manifestConflictMessage
           };
         }
@@ -1458,38 +1499,83 @@
   }
 
   async function executeSyncRunWithTimeout(runOptions) {
-    var timeoutId = null;
-    var timeoutPromise = new Promise(function (resolve) {
-      timeoutId = setTimeout(function () {
-        resolve({
-          ok: false,
-          timedOut: true,
-          message: 'Sync timed out. Try again.'
-        });
-      }, SYNC_RUN_TIMEOUT_MS);
+    var attempt = 0;
+    setSyncDiagnostics({
+      lastAttemptAt: new Date().toISOString(),
+      lastRetryCount: 0,
+      lastRecoveredFromConflict: false
     });
 
-    try {
-      var result = await Promise.race([
-        executeSyncRun(runOptions),
-        timeoutPromise
-      ]);
+    while (attempt <= SYNC_RECOVERY_RETRY_LIMIT) {
+      var timeoutId = null;
+      var timeoutPromise = new Promise(function (resolve) {
+        timeoutId = setTimeout(function () {
+          resolve({
+            ok: false,
+            timedOut: true,
+            message: 'Sync timed out. Try again.'
+          });
+        }, SYNC_RUN_TIMEOUT_MS);
+      });
 
-      if (result && result.timedOut === true) {
-        await markManifestError(result.message);
-        setStatus({
-          pendingLocalChanges: true,
-          lastStatus: 'error',
-          lastMessage: 'Sync failed. Try again.'
-        });
-      }
+      try {
+        var result = await Promise.race([
+          executeSyncRun(runOptions),
+          timeoutPromise
+        ]);
 
-      return result;
-    } finally {
-      if (timeoutId) {
-        clearTimeout(timeoutId);
+        if (result && result.timedOut === true) {
+          await markManifestError(result.message);
+          setStatus({
+            pendingLocalChanges: true,
+            lastStatus: 'error',
+            lastMessage: 'Sync failed. Try again.'
+          });
+          setSyncDiagnostics({
+            lastRetryCount: attempt,
+            lastFailureReason: result.message,
+            lastRecoveredFromConflict: false
+          });
+          return result;
+        }
+
+        if (result && result.recoverableConflict === true && attempt < SYNC_RECOVERY_RETRY_LIMIT) {
+          setSyncDiagnostics({
+            lastRetryCount: attempt + 1,
+            lastFailureReason: result.message || 'Remote revision changed before write completed.',
+            lastRecoveredFromConflict: false
+          });
+          attempt += 1;
+          await sleep(SYNC_RECOVERY_BACKOFF_MS);
+          continue;
+        }
+
+        if (result && result.ok === true) {
+          setSyncDiagnostics({
+            lastRetryCount: attempt,
+            lastFailureReason: null,
+            lastRecoveredFromConflict: attempt > 0
+          });
+        } else {
+          setSyncDiagnostics({
+            lastRetryCount: attempt,
+            lastFailureReason: result && result.message ? String(result.message) : 'Sync failed. Try again.',
+            lastRecoveredFromConflict: false
+          });
+        }
+
+        return result;
+      } finally {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
       }
     }
+
+    return {
+      ok: false,
+      message: 'Sync failed. Try again.'
+    };
   }
 
   async function syncNow(options) {
@@ -1538,6 +1624,7 @@
     getManifestRecords: getManifestRecords,
     buildLocalPayloadScaffold: buildLocalPayloadScaffold,
     getSyncDebugSnapshot: getSyncDebugSnapshot,
+    getSyncDiagnostics: getSyncDiagnostics,
     syncNow: syncNow,
     isSyncInProgress: isSyncInProgress
   };

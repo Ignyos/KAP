@@ -29,6 +29,7 @@
     syncStatus: null,
     pendingDetails: null,
     lastSync: null,
+    diagnostics: null,
     syncButton: null
   };
 
@@ -65,6 +66,16 @@
     return 'Pending local changes are ready to sync.';
   }
 
+  function formatSyncDiagnostics(diag) {
+    var diagnostics = diag || {};
+    var retryCount = Number(diagnostics.lastRetryCount || 0);
+    var recovered = diagnostics.lastRecoveredFromConflict === true ? 'yes' : 'no';
+    var failure = diagnostics.lastFailureReason ? String(diagnostics.lastFailureReason) : 'none';
+    return 'Diagnostics: retries=' + String(retryCount)
+      + ' | recovered=' + recovered
+      + ' | lastFailure=' + failure;
+  }
+
   function refreshSyncUiState(overrideMessage) {
     var service = window.KaPGoogleDriveSyncService;
     if (!service) {
@@ -94,6 +105,11 @@
       var resultLabel = status && status.lastStatus ? String(status.lastStatus) : 'idle';
       syncUiRefs.lastSync.textContent = 'Last sync: ' + formatSyncTimestamp(status && status.lastSyncAt)
         + ' | Result: ' + resultLabel;
+    }
+
+    if (syncUiRefs.diagnostics) {
+      var diagnostics = service.getSyncDiagnostics ? service.getSyncDiagnostics() : null;
+      syncUiRefs.diagnostics.textContent = formatSyncDiagnostics(diagnostics);
     }
 
     if (syncUiRefs.syncButton) {
@@ -313,6 +329,12 @@
       + ' | Result: ' + String(status && status.lastStatus ? status.lastStatus : 'idle');
     headingWrap.appendChild(lastSync);
     syncUiRefs.lastSync = lastSync;
+
+    var diagnostics = document.createElement('p');
+    diagnostics.className = 'settings-row-note settings-row-note--muted';
+    diagnostics.textContent = formatSyncDiagnostics(service && service.getSyncDiagnostics ? service.getSyncDiagnostics() : null);
+    headingWrap.appendChild(diagnostics);
+    syncUiRefs.diagnostics = diagnostics;
 
     var debugSummary = document.createElement('p');
     debugSummary.className = 'settings-row-note settings-row-note--muted';
