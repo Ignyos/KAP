@@ -1,0 +1,8 @@
+# Local credential artifacts - never commit
+client_secret*.json
+*credentials*.json
+
+# Private keys
+*.pem
+*.p12
+*.pfx
