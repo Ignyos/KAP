@@ -1,4 +1,4 @@
-var CACHE_NAME = 'kap-app-v2026-07-06-23-19';
+var CACHE_NAME = 'kap-app-v2026-07-07-21-43';
 var APP_SHELL = [
   './',
   './index.html',
@@ -125,5 +125,6 @@ self.addEventListener('fetch', function (event) {
     })
   );
 });
+
 
 

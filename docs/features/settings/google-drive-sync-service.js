@@ -1481,7 +1481,7 @@
           setStatus({
             pendingLocalChanges: true,
             lastStatus: 'conflict',
-            lastMessage: 'Sync failed. Try again.'
+            lastMessage: conflictMessage
           });
 
           return {
@@ -1551,7 +1551,7 @@
           setStatus({
             pendingLocalChanges: true,
             lastStatus: 'conflict',
-            lastMessage: 'Sync failed. Try again.'
+            lastMessage: manifestConflictMessage
           });
 
           return {

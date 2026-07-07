@@ -71,7 +71,10 @@
     var retryCount = Number(diagnostics.lastRetryCount || 0);
     var recovered = diagnostics.lastRecoveredFromConflict === true ? 'yes' : 'no';
     var failure = diagnostics.lastFailureReason ? String(diagnostics.lastFailureReason) : 'none';
-    if (failure === 'none' && status && status.lastStatus === 'error' && status.lastMessage) {
+    if (failure === 'none'
+      && status
+      && (status.lastStatus === 'error' || status.lastStatus === 'conflict')
+      && status.lastMessage) {
       failure = String(status.lastMessage);
     }
     return 'Diagnostics: retries=' + String(retryCount)
