@@ -1,7 +1,6 @@
 (function () {
   var DATABASE_NAME = 'ignyos.kap';
-  var DATABASE_VERSION = 10;
-  var SYNC_MANIFEST_RECORD_ID = 'sync-manifest';
+  var DATABASE_VERSION = 8;
 
   var state = {
     db: null,
@@ -108,119 +107,20 @@
     });
   }
 
-  function getStoreName(key, fallback) {
-    if (!window.KaPStores || !window.KaPStores.STORE_NAMES) {
-      return fallback;
-    }
-
-    return window.KaPStores.STORE_NAMES[key] || fallback;
-  }
-
-  function getSyncTombstoneStoreName() {
-    return getStoreName('SYNC_TOMBSTONES', 'syncTombstones');
-  }
-
-  function getSyncManifestStoreName() {
-    return getStoreName('SYNC_STORE_MANIFEST', 'syncStoreManifest');
-  }
-
-  function canTrackManifest(db, storeName) {
-    var manifestStoreName = getSyncManifestStoreName();
-    var tombstoneStoreName = getSyncTombstoneStoreName();
-    if (!db.objectStoreNames.contains(manifestStoreName)) {
-      return false;
-    }
-
-    if (storeName === manifestStoreName || storeName === tombstoneStoreName) {
-      return false;
-    }
-
-    return true;
-  }
-
-  function getRecordTimestamp(value, fallbackTimestamp) {
-    if (!value || typeof value !== 'object') {
-      return fallbackTimestamp;
-    }
-
-    var candidate = value.updatedDate || value.updatedAt || fallbackTimestamp;
-    return String(candidate || fallbackTimestamp);
-  }
-
-  function getTransactionStoreNames(primaryStoreName, includeTombstone, includeManifest) {
-    var names = [primaryStoreName];
-    if (includeTombstone) {
-      names.push(getSyncTombstoneStoreName());
-    }
-    if (includeManifest) {
-      names.push(getSyncManifestStoreName());
-    }
-
-    return names.filter(function (value, index, list) {
-      return list.indexOf(value) === index;
-    });
-  }
-
-  async function touchSyncManifest(transaction, storeName, localLastUpdate, statusText) {
-    var manifestStoreName = getSyncManifestStoreName();
-    var manifestStore = transaction.objectStore(manifestStoreName);
-    var existingRecord = await requestToPromise(manifestStore.get(SYNC_MANIFEST_RECORD_ID));
-    var existingSync = existingRecord && existingRecord.sync && typeof existingRecord.sync === 'object'
-      ? existingRecord.sync
-      : {};
-    var storeKey = String(storeName || '');
-    var existingEntry = existingSync[storeKey] && typeof existingSync[storeKey] === 'object'
-      ? existingSync[storeKey]
-      : {};
-    var timestamp = String(localLastUpdate || new Date().toISOString());
-    var nextSync = Object.assign({}, existingSync);
-    nextSync[storeKey] = {
-      localLastUpdate: timestamp,
-      cloudLastSeenUpdate: existingEntry.cloudLastSeenUpdate || null,
-      lastSyncedAt: existingEntry.lastSyncedAt || null,
-      cloudRevision: existingEntry.cloudRevision || null,
-      dirty: true,
-      lastSyncStatus: statusText || 'pending',
-      lastError: null
-    };
-
-    await requestToPromise(manifestStore.put({
-      id: SYNC_MANIFEST_RECORD_ID,
-      sync: nextSync
-    }));
-  }
-
-  function notifySyncPending() {
-    if (!window.KaPGoogleDriveSyncService) {
-      return;
-    }
-
-    if (typeof window.KaPGoogleDriveSyncService.markPendingLocalChanges === 'function') {
-      window.KaPGoogleDriveSyncService.markPendingLocalChanges();
-    }
-  }
-
   async function upsert(storeName, value) {
     return withDatabase(async function (db) {
-      var shouldTrackManifest = canTrackManifest(db, storeName);
-      var tx = db.transaction(getTransactionStoreNames(storeName, false, shouldTrackManifest), 'readwrite');
+      var tx = db.transaction(storeName, 'readwrite');
       var store = tx.objectStore(storeName);
       await requestToPromise(store.put(value));
-
-      if (shouldTrackManifest) {
-        await touchSyncManifest(tx, storeName, getRecordTimestamp(value, new Date().toISOString()), 'pending');
-      }
-
       await transactionDone(tx);
-      if (shouldTrackManifest) {
-        notifySyncPending();
-      }
       return value;
     });
   }
 
   function canTrackTombstone(db, storeName, key) {
-    var tombstoneStoreName = getSyncTombstoneStoreName();
+    var tombstoneStoreName = window.KaPStores && window.KaPStores.STORE_NAMES
+      ? window.KaPStores.STORE_NAMES.SYNC_TOMBSTONES
+      : 'syncTombstones';
     if (!db.objectStoreNames.contains(tombstoneStoreName)) {
       return false;
     }
@@ -248,9 +148,11 @@
     return withDatabase(async function (db) {
       var skipTombstone = options && options.skipTombstone === true;
       var includeTombstone = !skipTombstone && canTrackTombstone(db, storeName, key);
-      var shouldTrackManifest = canTrackManifest(db, storeName);
-      var tombstoneStoreName = getSyncTombstoneStoreName();
-      var tx = db.transaction(getTransactionStoreNames(storeName, includeTombstone, shouldTrackManifest), 'readwrite');
+      var tombstoneStoreName = window.KaPStores && window.KaPStores.STORE_NAMES
+        ? window.KaPStores.STORE_NAMES.SYNC_TOMBSTONES
+        : 'syncTombstones';
+      var txStores = includeTombstone ? [storeName, tombstoneStoreName] : [storeName];
+      var tx = db.transaction(txStores, 'readwrite');
       var store = tx.objectStore(storeName);
 
       await requestToPromise(store.delete(key));
@@ -260,14 +162,7 @@
         await requestToPromise(tombstoneStore.put(buildTombstone(storeName, key)));
       }
 
-      if (shouldTrackManifest) {
-        await touchSyncManifest(tx, storeName, new Date().toISOString(), 'pending');
-      }
-
       await transactionDone(tx);
-      if (shouldTrackManifest) {
-        notifySyncPending();
-      }
     });
   }
 
@@ -277,37 +172,21 @@
 
   async function clearStore(storeName) {
     return withDatabase(async function (db) {
-      var shouldTrackManifest = canTrackManifest(db, storeName);
-      var tx = db.transaction(getTransactionStoreNames(storeName, false, shouldTrackManifest), 'readwrite');
+      var tx = db.transaction(storeName, 'readwrite');
       var store = tx.objectStore(storeName);
       await requestToPromise(store.clear());
-
-      if (shouldTrackManifest) {
-        await touchSyncManifest(tx, storeName, new Date().toISOString(), 'pending');
-      }
-
       await transactionDone(tx);
-      if (shouldTrackManifest) {
-        notifySyncPending();
-      }
     });
   }
 
-  async function replaceStores(recordsByStore, options) {
+  async function replaceStores(recordsByStore) {
     return withDatabase(async function (db) {
       var storeNames = Object.keys(recordsByStore || {});
       if (storeNames.length === 0) {
         return;
       }
 
-      var skipSyncTracking = options && options.skipSyncTracking === true;
-
-      var manifestStoreName = getSyncManifestStoreName();
-      var shouldIncludeManifest = !skipSyncTracking && db.objectStoreNames.contains(manifestStoreName);
-      var txStoreNames = shouldIncludeManifest
-        ? storeNames.concat([manifestStoreName]).filter(function (value, index, list) { return list.indexOf(value) === index; })
-        : storeNames;
-      var tx = db.transaction(txStoreNames, 'readwrite');
+      var tx = db.transaction(storeNames, 'readwrite');
 
       for (var i = 0; i < storeNames.length; i++) {
         var storeName = storeNames[i];
@@ -322,16 +201,9 @@
         for (var j = 0; j < records.length; j++) {
           await requestToPromise(store.put(records[j]));
         }
-
-        if (shouldIncludeManifest && storeName !== getSyncManifestStoreName() && storeName !== getSyncTombstoneStoreName()) {
-          await touchSyncManifest(tx, storeName, new Date().toISOString(), 'pending');
-        }
       }
 
       await transactionDone(tx);
-      if (shouldIncludeManifest) {
-        notifySyncPending();
-      }
     });
   }
 

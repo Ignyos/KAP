@@ -9,13 +9,6 @@
       "args": []
     },
     {
-      "name": "Build",
-      "type": "PowerShell",
-      "request": "launch",
-      "script": "${workspaceFolder}/build.ps1",
-      "args": []
-    },
-    {
       "name": "Release",
       "type": "PowerShell",
       "request": "launch",

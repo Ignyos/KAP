@@ -135,6 +135,36 @@ function Invoke-BuildScript {
   }
 }
 
+function Write-ProdCname {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$RootPath,
+    [Parameter(Mandatory = $true)]
+    [string]$PublishDir,
+    [string]$ProdCname,
+    [switch]$WhatIfMode
+  )
+
+  if ([string]::IsNullOrWhiteSpace($ProdCname)) {
+    Write-Warning 'PROD_CNAME is empty. Skipping production CNAME write.'
+    return
+  }
+
+  $publishRoot = Join-Path $RootPath $PublishDir
+  if (-not (Test-Path -LiteralPath $publishRoot)) {
+    throw "Publish directory not found for CNAME write: $publishRoot"
+  }
+
+  $cnamePath = Join-Path $publishRoot 'CNAME'
+  if ($WhatIfMode) {
+    Write-Host "[WhatIf] Would write production CNAME: $cnamePath" -ForegroundColor Yellow
+    return
+  }
+
+  Set-Content -LiteralPath $cnamePath -Value $ProdCname -NoNewline
+  Write-Host "Wrote production CNAME: $cnamePath" -ForegroundColor Green
+}
+
 $scriptDir = Split-Path -Parent $PSCommandPath
 Push-Location $scriptDir
 try {
@@ -184,6 +214,7 @@ try {
   $tagName = $timestamp
 
   Update-AssetVersionReferences -RootPath $repoRoot -Version $timestamp -WhatIfMode:$WhatIfMode
+  Write-ProdCname -RootPath $repoRoot -PublishDir 'docs' -ProdCname 'kap.ignyos.com' -WhatIfMode:$WhatIfMode
   Invoke-BuildScript -RootPath $repoRoot -WhatIfMode:$WhatIfMode
 
   $releaseDir = Join-Path $repoRoot "release"

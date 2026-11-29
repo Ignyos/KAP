@@ -1888,35 +1888,6 @@ body.is-dev-host .tab-nav {
   border-radius: 0.625rem;
 }
 
-.settings-row--stacked {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-.settings-row-heading {
-  display: grid;
-  gap: 0.2rem;
-}
-
-.settings-row-note {
-  margin: 0;
-  font-size: 0.86rem;
-  color: var(--color-text);
-}
-
-.settings-row-note--muted {
-  color: var(--color-muted);
-}
-
-.settings-sub-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.625rem;
-  flex-wrap: wrap;
-}
-
 .settings-row-label {
   color: var(--color-text);
   font-size: 0.95rem;
@@ -1999,14 +1970,6 @@ body.is-dev-host .tab-nav {
 .settings-action-button--danger:hover {
   border-color: #c0392b;
   color: #c0392b;
-}
-
-.settings-action-button--subtle {
-  color: var(--color-muted);
-}
-
-.settings-action-button--subtle:hover {
-  color: var(--color-text);
 }
 
 @media (max-width: 640px) {

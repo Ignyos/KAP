@@ -26,15 +26,9 @@ var AppInit = {
   },
   initialize: async function () {
     AppInit.applyDevHostGuards();
-    if (window.KaPAppConfig && typeof window.KaPAppConfig.load === 'function') {
-      await window.KaPAppConfig.load();
-    }
     window.KaPSettings.applyTheme(window.KaPSettings.get(window.KaPSettings.KEYS.THEME));
     window.KaPSettings.applyTextSize(window.KaPSettings.get(window.KaPSettings.KEYS.TEXT_SIZE));
     await window.KaPDB.open();
-    if (window.KaPGoogleDriveSyncService && typeof window.KaPGoogleDriveSyncService.initializeAutoSync === 'function') {
-      window.KaPGoogleDriveSyncService.initializeAutoSync();
-    }
     await window.KaPMainPage.initialize();
   }
 };
