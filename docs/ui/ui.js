@@ -424,7 +424,7 @@
             if (newQty != null) {
               currentQuantity = newQty;
               qtyDisplay.textContent = String(newQty);
-              updateQtyPill(newQty);
+              updateQtyPill(newQty, uomAbbreviation, null);
             }
           });
         }
@@ -436,7 +436,7 @@
             if (newQty != null) {
               currentQuantity = newQty;
               qtyDisplay.textContent = String(newQty);
-              updateQtyPill(newQty);
+              updateQtyPill(newQty, uomAbbreviation, null);
             }
           });
         }
@@ -784,8 +784,8 @@
   function ShowDiscoveryItemModal(options) {
     return new Promise(function (resolve) {
       var suggestionsEnabled = options.enableSuggestions !== false;
-      var showQuantityField = options.showQuantityField !== false;
-      var showCategoryField = options.showCategoryField !== false;
+      var showQuantityField = options.selectionOnly !== true && options.showQuantityField !== false;
+      var showCategoryField = options.selectionOnly !== true && options.showCategoryField !== false;
       var currentContextItemIds = (options.currentContextItemIds || []).filter(function (itemId) {
         return itemId != null;
       });
@@ -840,6 +840,32 @@
       var uomUnits = [];
       var selectedUomId = options.initialUnitOfMeasureId || null;
       var optionalInput = null;
+      var priceUnitSelect = null;
+      var priceUnits = [];
+      var priceUnitsLoading = false;
+      var submitting = false;
+      var openingUnit = false;
+
+      function appendGroupedUnitOptions(select, units, selectedId) {
+        var currentGroup = null;
+        var optgroup = null;
+        units.forEach(function (unit) {
+          if (unit.group !== currentGroup) {
+            currentGroup = unit.group;
+            optgroup = document.createElement('optgroup');
+            optgroup.label = currentGroup;
+            select.appendChild(optgroup);
+          }
+
+          var option = document.createElement('option');
+          option.value = unit.id;
+          option.textContent = unit.name + (unit.abbreviation ? ' (' + unit.abbreviation + ')' : '');
+          if (unit.id === selectedId) {
+            option.selected = true;
+          }
+          (optgroup || select).appendChild(option);
+        });
+      }
 
       if (showQuantityField) {
         var quantityLabel = document.createElement('label');
@@ -870,35 +896,16 @@
           options.getUnitOfMeasures().then(function (units) {
             uomUnits = units || [];
             populateUomSelect();
-          }).catch(function () {});
+          }).catch(function (error) {
+            if (options.priceEditor) {
+              showError(error.message || 'Unable to load units.');
+            }
+          });
         }
 
         function populateUomSelect() {
-          // Remove everything except the blank first option
-          while (uomSelect.options.length > 1) {
-            uomSelect.remove(1);
-          }
-
-          var currentGroup = null;
-          var optgroup = null;
-
-          uomUnits.forEach(function (unit) {
-            if (unit.group !== currentGroup) {
-              currentGroup = unit.group;
-              optgroup = document.createElement('optgroup');
-              optgroup.label = currentGroup;
-              uomSelect.appendChild(optgroup);
-            }
-
-            var opt = document.createElement('option');
-            opt.value = unit.id;
-            opt.textContent = unit.name + (unit.abbreviation ? ' (' + unit.abbreviation + ')' : '');
-            if (unit.id === selectedUomId) {
-              opt.selected = true;
-            }
-
-            (optgroup || uomSelect).appendChild(opt);
-          });
+          uomSelect.replaceChildren(noneOption);
+          appendGroupedUnitOptions(uomSelect, uomUnits, selectedUomId);
 
           // Separator + add unit option
           if (options.createUnitOfMeasure) {
@@ -918,6 +925,7 @@
           if (uomSelect.value === '__add_unit__') {
             // Restore previous selection while modal is open
             uomSelect.value = selectedUomId || '';
+            openingUnit = true;
             ShowCreateUnitModal({
               createUnitOfMeasure: options.createUnitOfMeasure
             }).then(function (created) {
@@ -927,8 +935,17 @@
                 selectedUomId = created.id;
                 populateUomSelect();
                 uomSelect.value = created.id;
+                if (priceUnitSelect) {
+                  return loadPriceUnits();
+                }
               });
-            }).catch(function () {});
+            }).catch(function (error) {
+              if (options.priceEditor) {
+                showError(error.message || 'Unable to create unit.');
+              }
+            }).finally(function () {
+              openingUnit = false;
+            });
             return;
           }
           selectedUomId = uomSelect.value || null;
@@ -1000,14 +1017,155 @@
       var descriptionLabel = document.createElement('label');
       descriptionLabel.className = 'modal-field-label';
       descriptionLabel.textContent = options.descriptionLabel || 'Description (optional)';
-      form.appendChild(descriptionLabel);
+      if (!options.selectionOnly) {
+        form.appendChild(descriptionLabel);
+      }
 
       var descriptionInput = document.createElement('input');
       descriptionInput.type = 'text';
       descriptionInput.className = 'modal-input';
       descriptionInput.placeholder = options.descriptionPlaceholder || 'Notes';
       descriptionInput.value = options.initialDescription || '';
-      form.appendChild(descriptionInput);
+      if (!options.selectionOnly) {
+        form.appendChild(descriptionInput);
+      }
+
+      var priceInput = null;
+      var priceQuantityInput = null;
+      var initialPrice = options.priceEditor ? options.priceEditor.price : null;
+      if (options.priceEditor) {
+        var priceSection = document.createElement('section');
+        priceSection.className = 'modal-price-section';
+
+        var priceHeading = document.createElement('h3');
+        priceHeading.className = 'modal-price-heading';
+        priceHeading.textContent = 'Price (optional)';
+        priceSection.appendChild(priceHeading);
+
+        var priceLabel = document.createElement('label');
+        priceLabel.className = 'modal-field-label';
+        priceLabel.textContent = 'Price in dollars';
+        priceInput = document.createElement('input');
+        priceInput.type = 'text';
+        priceInput.inputMode = 'decimal';
+        priceInput.className = 'modal-input';
+        priceInput.placeholder = 'e.g. 4.45';
+        priceInput.value = initialPrice ? (initialPrice.amountCents / 100).toFixed(2) : '';
+        priceInput.setAttribute('aria-label', 'Price in dollars');
+        priceSection.appendChild(priceLabel);
+        priceSection.appendChild(priceInput);
+
+        var basisLabel = document.createElement('label');
+        basisLabel.className = 'modal-field-label';
+        basisLabel.textContent = 'Price per quantity and unit';
+        priceSection.appendChild(basisLabel);
+        var basisRow = document.createElement('div');
+        basisRow.className = 'modal-quantity-row';
+        priceQuantityInput = document.createElement('input');
+        priceQuantityInput.type = 'text';
+        priceQuantityInput.inputMode = 'decimal';
+        priceQuantityInput.className = 'modal-input modal-quantity-input';
+        priceQuantityInput.placeholder = 'e.g. 1';
+        priceQuantityInput.setAttribute('aria-label', 'Price basis quantity');
+        priceQuantityInput.value = initialPrice ? initialPrice.quantityText || String(initialPrice.quantity) : '';
+        basisRow.appendChild(priceQuantityInput);
+        priceUnitSelect = document.createElement('select');
+        priceUnitSelect.className = 'modal-uom-select';
+        priceUnitSelect.setAttribute('aria-label', 'Price basis unit');
+        basisRow.appendChild(priceUnitSelect);
+        priceSection.appendChild(basisRow);
+
+        var historyDetails = document.createElement('details');
+        historyDetails.className = 'modal-price-history';
+        var historySummary = document.createElement('summary');
+        historySummary.textContent = 'Price history';
+        historyDetails.appendChild(historySummary);
+        var history = options.priceEditor.history || [];
+        if (history.length === 0) {
+          var emptyHistory = document.createElement('p');
+          emptyHistory.textContent = 'No price history.';
+          historyDetails.appendChild(emptyHistory);
+        } else {
+          var historyList = document.createElement('ul');
+          history.forEach(function (entry) {
+            var historyItem = document.createElement('li');
+            var date = new Date(entry.changedAt);
+            var dateText = Number.isNaN(date.getTime()) ? 'Unknown date' : date.toLocaleString();
+            var price = entry.price;
+            historyItem.textContent = dateText + ' - ' + (price
+              ? '$' + (price.amountCents / 100).toFixed(2) + ' per '
+                + (price.quantityText || String(price.quantity)) + ' ' + price.unitName
+              : 'Price cleared');
+            historyList.appendChild(historyItem);
+          });
+          historyDetails.appendChild(historyList);
+        }
+        priceSection.appendChild(historyDetails);
+        form.appendChild(priceSection);
+        loadPriceUnits().catch(function (error) {
+          showError(error.message || 'Unable to load price units.');
+        });
+      }
+
+      async function loadPriceUnits() {
+        var selected = priceUnitSelect.value || (initialPrice && initialPrice.unitOfMeasureId) || '';
+        priceUnitsLoading = true;
+        try {
+          priceUnits = await options.getUnitOfMeasures();
+          priceUnitSelect.replaceChildren();
+          var blank = document.createElement('option');
+          blank.value = '';
+          blank.textContent = 'Unit';
+          priceUnitSelect.appendChild(blank);
+          appendGroupedUnitOptions(priceUnitSelect, priceUnits, selected);
+          priceUnitSelect.value = selected;
+        } finally {
+          priceUnitsLoading = false;
+        }
+      }
+
+      function getEditedPrice() {
+        var amount = String(priceInput.value || '').trim();
+        if (!amount) {
+          return null;
+        }
+        if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(amount)) {
+          throw new Error('Price must be a nonnegative dollar amount with at most two decimal places.');
+        }
+        var parts = amount.split('.');
+        var cents = Number(parts[0] || 0) * 100 + Number((parts[1] || '').padEnd(2, '0'));
+        if (!Number.isSafeInteger(cents)) {
+          throw new Error('Price is too large.');
+        }
+        var quantityText = String(priceQuantityInput.value || '').trim();
+        var quantity = window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(quantityText);
+        if (quantity == null || quantity <= 0) {
+          throw new Error('Price quantity must be greater than zero.');
+        }
+        if (priceUnitsLoading) {
+          throw new Error('Price units are still loading.');
+        }
+        var unit = priceUnits.find(function (candidate) { return candidate.id === priceUnitSelect.value; });
+        if (!unit) {
+          throw new Error('Select a unit for the price.');
+        }
+        return {
+          amountCents: cents,
+          quantity: quantity,
+          quantityText: quantityText,
+          unitOfMeasureId: unit.id,
+          unitName: unit.name
+        };
+      }
+
+      function priceHasChanged(price) {
+        if (!initialPrice || !price) {
+          return !!initialPrice !== !!price;
+        }
+        return initialPrice.amountCents !== price.amountCents
+          || initialPrice.quantity !== price.quantity
+          || initialPrice.unitOfMeasureId !== price.unitOfMeasureId;
+      }
 
       var errorNode = document.createElement('p');
       errorNode.className = 'modal-error';
@@ -1024,6 +1182,10 @@
 
       function showError(message) {
         errorNode.textContent = message || '';
+        if (message && options.priceEditor) {
+          errorNode.setAttribute('role', 'alert');
+          errorNode.scrollIntoView({ block: 'nearest' });
+        }
       }
 
       function normalizeName(name) {
@@ -1156,6 +1318,10 @@
               return;
             }
 
+            if (options.selectionOnly) {
+              close({ item: item, name: item.name });
+              return;
+            }
             selectedItem = item;
             nameInput.value = item.name;
             if (categoryInput) {
@@ -1337,6 +1503,10 @@
       }
 
       async function handleSubmit() {
+        if (submitting) {
+          return;
+        }
+        submitting = true;
         try {
           showError('');
 
@@ -1348,9 +1518,41 @@
             return;
           }
 
+          if (options.selectionOnly) {
+            var matchedItem = selectedItem || await options.resolveExactItem(rawName);
+            if (matchedItem && isItemInCurrentContext(matchedItem.id)) {
+              showError('This item is already on this ' + currentContextLabel + '.');
+              return;
+            }
+            close({ item: matchedItem, name: matchedItem ? matchedItem.name : rawName });
+            return;
+          }
+
           var quantityResult = options.validateQuantity
             ? options.validateQuantity(quantityInput ? quantityInput.value : options.initialQuantity)
             : { ok: true, value: quantityInput ? quantityInput.value : options.initialQuantity };
+
+          if (!quantityResult.ok) {
+            showError(quantityResult.message || 'Quantity is invalid.');
+            if (quantityInput) {
+              quantityInput.focus();
+            }
+            return;
+          }
+
+          var editedPrice = options.priceEditor ? getEditedPrice() : null;
+          var priceChanged = options.priceEditor ? priceHasChanged(editedPrice) : false;
+          if (priceChanged) {
+            var confirmed = await ShowConfirm({
+              title: 'Update Shared Price?',
+              message: 'This price is shared across lists. Save this price change?',
+              confirmLabel: 'Save'
+            });
+            if (!confirmed) {
+              priceInput.focus();
+              return;
+            }
+          }
 
           var rawCategoryName = categoryInput ? String(categoryInput.value || '').trim() : '';
           var category = null;
@@ -1374,25 +1576,23 @@
             }
           }
 
-          if (!quantityResult.ok) {
-            showError(quantityResult.message || 'Quantity is invalid.');
-            if (quantityInput) {
-              quantityInput.focus();
-            }
-            return;
-          }
-
           if (!suggestionsEnabled) {
-            close({
+            var result = {
               name: rawName,
               quantity: quantityResult.value,
               quantityText: rawQuantityText || null,
               unitOfMeasureId: selectedUomId || null,
               description: String(descriptionInput.value || '').trim(),
               isOptional: optionalInput ? optionalInput.checked === true : false,
+              price: editedPrice,
+              priceChanged: priceChanged,
               categoryId: category ? category.id || '' : '',
               categoryName: category ? category.name || '' : ''
-            });
+            };
+            if (options.onSave) {
+              await options.onSave(result);
+            }
+            close(result);
             return;
           }
 
@@ -1419,10 +1619,15 @@
           });
         } catch (error) {
           showError(error.message || 'Unable to submit item.');
+        } finally {
+          submitting = false;
         }
       }
 
       function onKeyDown(event) {
+        if (submitting || openingUnit) {
+          return;
+        }
         if (event.key === 'Escape') {
           if (categorySuggestionsList && !categorySuggestionsList.hidden) {
             closeCategorySuggestions();
@@ -1456,6 +1661,10 @@
       nameInput.addEventListener('keydown', function (event) {
         if (event.key === 'Enter') {
           event.preventDefault();
+          if (options.selectionOnly) {
+            handleSubmit();
+            return;
+          }
           if (suggestionsEnabled) {
             currentSuggestions = [];
             renderSuggestions();
@@ -1509,13 +1718,15 @@
       });
 
       overlay.addEventListener('click', function (event) {
-        if (event.target === overlay) {
+        if (event.target === overlay && !submitting && !openingUnit) {
           close(null);
         }
       });
 
       cancelButton.addEventListener('click', function () {
-        close(null);
+        if (!submitting && !openingUnit) {
+          close(null);
+        }
       });
 
       confirmButton.addEventListener('click', function () {

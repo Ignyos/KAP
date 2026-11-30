@@ -1,5 +1,5 @@
 (function () {
-  var EXPORT_SCHEMA_VERSION = 2;
+  var EXPORT_SCHEMA_VERSION = 3;
   var TOMBSTONE_STORE_NAME = 'syncTombstones';
   var TOMBSTONE_RETENTION_DAYS = 365;
   var DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -14,11 +14,12 @@
     'tags',
     'recipeTagMap',
     'unitOfMeasures',
+    'itemPriceHistory',
     TOMBSTONE_STORE_NAME
   ];
 
   var MERGE_DATA_STORE_ORDER = EXPORT_STORE_ORDER.filter(function (storeName) {
-    return storeName !== TOMBSTONE_STORE_NAME;
+    return storeName !== TOMBSTONE_STORE_NAME && storeName !== 'itemPriceHistory';
   });
 
   function makeTimestamp() {
@@ -80,6 +81,32 @@
     if (!payload.stores || typeof payload.stores !== 'object') {
       throw new Error('Import file is missing stores.');
     }
+    if (Object.prototype.hasOwnProperty.call(payload.stores, 'itemPriceHistory')
+      && !Array.isArray(payload.stores.itemPriceHistory)) {
+      throw new Error('Price history must be an array.');
+    }
+  }
+
+  function validatePriceHistory(rawStores) {
+    if (!Object.prototype.hasOwnProperty.call(rawStores, 'itemPriceHistory')) {
+      return;
+    }
+
+    var records = rawStores.itemPriceHistory;
+    var ids = new Set();
+    records.forEach(function (record) {
+      var price = record && record.price;
+      if (!record || typeof record.id !== 'string' || !record.id.trim()
+        || ids.has(record.id) || typeof record.itemId !== 'string' || !record.itemId.trim()
+        || typeof record.changedAt !== 'string' || !Number.isFinite(Date.parse(record.changedAt))
+        || (price !== null && (!price || !Number.isSafeInteger(price.amountCents) || price.amountCents < 0
+          || typeof price.quantity !== 'number' || !Number.isFinite(price.quantity) || price.quantity <= 0
+          || typeof price.unitOfMeasureId !== 'string' || !price.unitOfMeasureId.trim()
+          || typeof price.unitName !== 'string' || !price.unitName.trim()))) {
+        throw new Error('Import file contains invalid price history.');
+      }
+      ids.add(record.id);
+    });
   }
 
   function normalizeImportMode(mode) {
@@ -262,6 +289,7 @@
     var storeSummaries = {};
 
     if (importMode === 'replace') {
+      validatePriceHistory(payload.stores);
       await window.KaPDB.replaceStores(stores);
 
       for (var i = 0; i < EXPORT_STORE_ORDER.length; i++) {
@@ -289,9 +317,12 @@
       mode: importMode,
       importedAtUtc: makeTimestamp(),
       importedStoreCounts: Object.keys(stores).reduce(function (acc, storeName) {
-        acc[storeName] = stores[storeName].length;
+        acc[storeName] = importMode === 'merge' && storeName === 'itemPriceHistory'
+          ? 0
+          : stores[storeName].length;
         return acc;
       }, {}),
+      skippedPriceHistory: importMode === 'merge' ? stores.itemPriceHistory.length : 0,
       storeSummaries: storeSummaries,
       tombstoneApplication: tombstoneApplication,
       tombstoneRetention: tombstoneRetention

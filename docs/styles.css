@@ -2071,6 +2071,26 @@ body.is-dev-host .tab-nav {
   gap: 0.625rem;
 }
 
+.modal-price-section {
+  display: grid;
+  gap: 0.625rem;
+  border-top: 1px solid var(--color-border);
+  padding-top: 0.75rem;
+}
+
+.modal-price-heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.modal-price-history summary {
+  cursor: pointer;
+}
+
+.modal-price-history ul {
+  padding-left: 1.25rem;
+}
+
 .modal-field-label {
   color: var(--color-muted);
   font-size: 0.82rem;

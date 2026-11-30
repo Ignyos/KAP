@@ -1,4 +1,4 @@
-var CACHE_NAME = 'kap-app-v2026-11-29-21-09';
+var CACHE_NAME = 'kap-app-v2026-11-29-21-09-item-add-3';
 var APP_SHELL = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ var APP_SHELL = [
   './data/db.js',
   './ui/ui.js',
   './features/items/items-service.js',
+  './features/items/item-editor.js',
   './features/categories/categories-service.js',
   './features/lists/lists-service.js',
   './features/lists/lists-page.js',

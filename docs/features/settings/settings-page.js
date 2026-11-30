@@ -217,6 +217,17 @@
       }
 
       var payload = await window.KaPImportExportService.parseJsonFile(file);
+      if (mode === 'merge' && payload && payload.stores
+        && Array.isArray(payload.stores.itemPriceHistory) && payload.stores.itemPriceHistory.length > 0) {
+        var proceed = await window.KaPUI.ShowConfirm({
+          title: 'Price History Not Imported',
+          message: 'Price history in this file will not be imported when merging. Continue without it?',
+          confirmLabel: 'Continue'
+        });
+        if (!proceed) {
+          return;
+        }
+      }
       var result = await window.KaPImportExportService.importData(payload, mode);
 
       await window.KaPUI.ShowAlert({

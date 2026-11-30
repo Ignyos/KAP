@@ -274,8 +274,8 @@
     };
   }
 
-  async function requireRecipeById(recipeId) {
-    var record = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.LIST_RECORDS, recipeId);
+  async function requireRecipeById(recipeId, database) {
+    var record = await (database || window.KaPDB).readByKey(window.KaPStores.STORE_NAMES.LIST_RECORDS, recipeId);
     if (!record || record.type !== RECIPE_TYPE) {
       throw new Error('Recipe not found.');
     }
@@ -283,8 +283,8 @@
     return record;
   }
 
-  async function requireItemById(itemId) {
-    var item = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.ITEMS, itemId);
+  async function requireItemById(itemId, database) {
+    var item = await (database || window.KaPDB).readByKey(window.KaPStores.STORE_NAMES.ITEMS, itemId);
     if (!item) {
       throw new Error('Item not found.');
     }
@@ -292,22 +292,22 @@
     return item;
   }
 
-  async function getUnitOfMeasureById(unitOfMeasureId) {
+  async function getUnitOfMeasureById(unitOfMeasureId, database) {
     var normalizedId = normalizeOptionalUnitOfMeasureId(unitOfMeasureId);
     if (!normalizedId) {
       return null;
     }
 
-    return window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.UNIT_OF_MEASURES, normalizedId);
+    return (database || window.KaPDB).readByKey(window.KaPStores.STORE_NAMES.UNIT_OF_MEASURES, normalizedId);
   }
 
-  async function ensureValidQuantityForUnit(quantityValue, unitOfMeasureId) {
+  async function ensureValidQuantityForUnit(quantityValue, unitOfMeasureId, database) {
     var normalizedId = normalizeOptionalUnitOfMeasureId(unitOfMeasureId);
     if (!normalizedId) {
       return null;
     }
 
-    var uom = await getUnitOfMeasureById(normalizedId);
+    var uom = await getUnitOfMeasureById(normalizedId, database);
     if (!uom || uom.isActive === false) {
       throw new Error('Unit of measure not found.');
     }
@@ -315,23 +315,23 @@
     return normalizedId;
   }
 
-  async function touchRecipe(recipeId) {
-    var recipe = await requireRecipeById(recipeId);
+  async function touchRecipe(recipeId, database) {
+    var recipe = await requireRecipeById(recipeId, database);
     recipe.updatedDate = nowIso();
-    await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORDS, recipe);
+    await (database || window.KaPDB).upsert(window.KaPStores.STORE_NAMES.LIST_RECORDS, recipe);
     return recipe;
   }
 
-  async function readJoinRecordsByRecipeId(recipeId) {
-    return window.KaPDB.readAllFromIndex(
+  async function readJoinRecordsByRecipeId(recipeId, database) {
+    return (database || window.KaPDB).readAllFromIndex(
       window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS,
       window.KaPStores.INDEX_NAMES.LIST_RECORD_ITEMS_BY_LIST_RECORD_ID,
       recipeId
     );
   }
 
-  async function readInstructionRecordsByRecipeId(recipeId) {
-    return window.KaPDB.readAllFromIndex(
+  async function readInstructionRecordsByRecipeId(recipeId, database) {
+    return (database || window.KaPDB).readAllFromIndex(
       window.KaPStores.STORE_NAMES.RECIPE_INSTRUCTIONS,
       window.KaPStores.INDEX_NAMES.RECIPE_INSTRUCTIONS_BY_RECIPE_ID,
       recipeId
@@ -518,18 +518,19 @@
     return getRecipeTags(recipeId);
   }
 
-  async function getRecipeItems(recipeId) {
-    await requireRecipeById(recipeId);
-    var joinRecords = await readJoinRecordsByRecipeId(recipeId);
+  async function getRecipeItems(recipeId, database) {
+    var db = database || window.KaPDB;
+    await requireRecipeById(recipeId, db);
+    var joinRecords = await readJoinRecordsByRecipeId(recipeId, db);
     var detailItems = await Promise.all(
       joinRecords.map(async function (joinRecord) {
         var item = joinRecord.itemId
-          ? await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.ITEMS, joinRecord.itemId)
+          ? await db.readByKey(window.KaPStores.STORE_NAMES.ITEMS, joinRecord.itemId)
           : null;
 
         if (!joinRecord.name && item && item.name) {
           joinRecord.name = item.name;
-          await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
+          await db.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
         }
 
         var quantityValue = joinRecord.quantityValue == null
@@ -557,9 +558,9 @@
     return sortByNameAscending(detailItems);
   }
 
-  async function getRecipeInstructions(recipeId) {
-    await requireRecipeById(recipeId);
-    var instructionRecords = await readInstructionRecordsByRecipeId(recipeId);
+  async function getRecipeInstructions(recipeId, database) {
+    await requireRecipeById(recipeId, database);
+    var instructionRecords = await readInstructionRecordsByRecipeId(recipeId, database);
     return sortByStepNumberAscending(instructionRecords).map(function (instruction) {
       return {
         id: instruction.id,
@@ -574,10 +575,10 @@
     });
   }
 
-  async function getRecipeVersions(recipeId) {
-    await ensureRecipeHasVersion(recipeId);
+  async function getRecipeVersions(recipeId, database) {
+    await ensureRecipeHasVersion(recipeId, database);
 
-    var versions = await window.KaPDB.readAllFromIndex(
+    var versions = await (database || window.KaPDB).readAllFromIndex(
       window.KaPStores.STORE_NAMES.RECIPE_VERSIONS,
       window.KaPStores.INDEX_NAMES.RECIPE_VERSIONS_BY_RECIPE_ID,
       recipeId
@@ -586,29 +587,29 @@
     return sortByCreatedDateAscending(versions).map(normalizeVersionRecord);
   }
 
-  async function getLatestRecipeVersion(recipeId) {
-    var versions = await getRecipeVersions(recipeId);
+  async function getLatestRecipeVersion(recipeId, database) {
+    var versions = await getRecipeVersions(recipeId, database);
     return versions.length > 0 ? versions[versions.length - 1] : null;
   }
 
-  async function getRecipeVersionById(recipeId, versionId) {
-    await ensureRecipeHasVersion(recipeId);
-    var version = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, versionId);
+  async function getRecipeVersionById(recipeId, versionId, database) {
+    await ensureRecipeHasVersion(recipeId, database);
+    var version = await (database || window.KaPDB).readByKey(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, versionId);
     if (!version || version.recipeId !== recipeId) {
       return null;
     }
     return normalizeVersionRecord(version);
   }
 
-  async function syncLatestVersionSnapshot(recipeId) {
-    await ensureRecipeHasVersion(recipeId);
-    var latestVersion = await getLatestRecipeVersion(recipeId);
+  async function syncLatestVersionSnapshot(recipeId, database) {
+    await ensureRecipeHasVersion(recipeId, database);
+    var latestVersion = await getLatestRecipeVersion(recipeId, database);
     if (!latestVersion) {
       return null;
     }
 
-    var detailItems = await getRecipeItems(recipeId);
-    var instructionRecords = await getRecipeInstructions(recipeId);
+    var detailItems = await getRecipeItems(recipeId, database);
+    var instructionRecords = await getRecipeInstructions(recipeId, database);
 
     latestVersion.snapshotItems = detailItems.map(function (detailItem) {
       var quantityValue = detailItem.quantityValue == null
@@ -640,12 +641,12 @@
     });
 
     latestVersion.updatedDate = nowIso();
-    await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, latestVersion);
-    await touchRecipe(recipeId);
+    await (database || window.KaPDB).upsert(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, latestVersion);
+    await touchRecipe(recipeId, database);
     return normalizeVersionRecord(latestVersion);
   }
 
-  async function createInitialRecipeVersion(recipeRecord) {
+  async function createInitialRecipeVersion(recipeRecord, database) {
     var versionRecord = {
       id: window.KaPIds.NewId(),
       recipeId: recipeRecord.id,
@@ -658,13 +659,13 @@
       snapshotInstructions: []
     };
 
-    await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, versionRecord);
+    await (database || window.KaPDB).upsert(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, versionRecord);
     return versionRecord;
   }
 
-  async function ensureRecipeHasVersion(recipeId) {
-    var recipeRecord = await requireRecipeById(recipeId);
-    var versions = await window.KaPDB.readAllFromIndex(
+  async function ensureRecipeHasVersion(recipeId, database) {
+    var recipeRecord = await requireRecipeById(recipeId, database);
+    var versions = await (database || window.KaPDB).readAllFromIndex(
       window.KaPStores.STORE_NAMES.RECIPE_VERSIONS,
       window.KaPStores.INDEX_NAMES.RECIPE_VERSIONS_BY_RECIPE_ID,
       recipeId
@@ -674,8 +675,8 @@
       return;
     }
 
-    await createInitialRecipeVersion(recipeRecord);
-    await syncLatestVersionSnapshot(recipeId);
+    await createInitialRecipeVersion(recipeRecord, database);
+    await syncLatestVersionSnapshot(recipeId, database);
   }
 
   async function createRecipe(name) {
@@ -794,13 +795,17 @@
     return instructionRecords.length;
   }
 
-  async function addItemToRecipe(recipeId, itemId, name, quantity, quantityText, description, unitOfMeasureId, isOptional) {
-    await requireRecipeById(recipeId);
+  async function addItemToRecipe(recipeId, itemId, name, quantity, quantityText, description, unitOfMeasureId, isOptional, database) {
+    var db = database || window.KaPDB;
+    await requireRecipeById(recipeId, db);
     var safeName = window.KaPItemEntryRules.ensureValidItemEntryName(name);
-    var joinRecords = await readJoinRecordsByRecipeId(recipeId);
+    var joinRecords = await readJoinRecordsByRecipeId(recipeId, db);
     var existingByName = window.KaPItemEntryRules.findJoinRecordByName(joinRecords, safeName);
 
     if (existingByName) {
+      if (database) {
+        throw new Error('This item is already on this recipe.');
+      }
       var currentQuantity = existingByName.quantityValue == null ? existingByName.quantity : existingByName.quantityValue;
       var incremented = window.KaPItemEntryRules.incrementQuantity(currentQuantity);
       existingByName.quantity = incremented;
@@ -810,18 +815,19 @@
       if (unitOfMeasureId !== undefined) {
         existingByName.unitOfMeasureId = await ensureValidQuantityForUnit(
           existingByName.quantityValue,
-          unitOfMeasureId
+          unitOfMeasureId,
+          db
         );
       }
-      await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existingByName);
-      await syncLatestVersionSnapshot(recipeId);
+      await db.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existingByName);
+      await syncLatestVersionSnapshot(recipeId, db);
       return existingByName;
     }
 
-    await requireItemById(itemId);
+    await requireItemById(itemId, db);
     var normalizedQuantity = normalizeOptionalRecipeQuantity(quantity);
     var normalizedQuantityText = normalizeOptionalRecipeQuantityText(quantityText);
-    var normalizedUnitOfMeasureId = await ensureValidQuantityForUnit(normalizedQuantity, unitOfMeasureId);
+    var normalizedUnitOfMeasureId = await ensureValidQuantityForUnit(normalizedQuantity, unitOfMeasureId, db);
     var joinRecord = {
       id: window.KaPIds.NewId(),
       listRecordId: recipeId,
@@ -835,8 +841,8 @@
       isOptional: isOptional === true
     };
 
-    await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
-    await syncLatestVersionSnapshot(recipeId);
+    await db.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
+    await syncLatestVersionSnapshot(recipeId, db);
     return joinRecord;
   }
 
@@ -1128,9 +1134,9 @@
     });
   }
 
-  async function updateVersionSnapshot(recipeId, versionId, snapshotItems, snapshotInstructions) {
-    await ensureRecipeHasVersion(recipeId);
-    var version = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, versionId);
+  async function updateVersionSnapshot(recipeId, versionId, snapshotItems, snapshotInstructions, database) {
+    await ensureRecipeHasVersion(recipeId, database);
+    var version = await (database || window.KaPDB).readByKey(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, versionId);
     if (!version || version.recipeId !== recipeId) {
       throw new Error('Recipe version not found.');
     }
@@ -1138,12 +1144,12 @@
     version.snapshotItems = cloneSnapshotItems(snapshotItems);
     version.snapshotInstructions = cloneSnapshotInstructions(snapshotInstructions);
     version.updatedDate = nowIso();
-    await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, version);
+    await (database || window.KaPDB).upsert(window.KaPStores.STORE_NAMES.RECIPE_VERSIONS, version);
     return normalizeVersionRecord(version);
   }
 
-  async function getVersionItems(recipeId, versionId) {
-    var version = await getRecipeVersionById(recipeId, versionId);
+  async function getVersionItems(recipeId, versionId, database) {
+    var version = await getRecipeVersionById(recipeId, versionId, database);
     if (!version) {
       throw new Error('Recipe version not found.');
     }
@@ -1160,8 +1166,9 @@
     return buildInstructionItemsFromSnapshot(version.snapshotInstructions);
   }
 
-  async function addItemToVersion(recipeId, versionId, itemId, name, quantity, quantityText, description, unitOfMeasureId, isOptional) {
-    var version = await getRecipeVersionById(recipeId, versionId);
+  async function addItemToVersion(recipeId, versionId, itemId, name, quantity, quantityText, description, unitOfMeasureId, isOptional, database) {
+    var db = database || window.KaPDB;
+    var version = await getRecipeVersionById(recipeId, versionId, db);
     if (!version) {
       throw new Error('Recipe version not found.');
     }
@@ -1176,6 +1183,9 @@
     });
 
     if (existing) {
+      if (database) {
+        throw new Error('This item is already on this recipe.');
+      }
       var currentQuantity = existing.quantityValue == null ? existing.quantity : existing.quantityValue;
       var incremented = window.KaPItemEntryRules.incrementQuantity(currentQuantity);
       existing.quantity = incremented;
@@ -1183,12 +1193,12 @@
       existing.quantityText = String(incremented);
       existing.isOptional = existing.isOptional === true || isOptional === true;
       if (unitOfMeasureId !== undefined) {
-        existing.unitOfMeasureId = await ensureValidQuantityForUnit(existing.quantityValue, unitOfMeasureId);
+        existing.unitOfMeasureId = await ensureValidQuantityForUnit(existing.quantityValue, unitOfMeasureId, db);
       }
     } else {
-      await requireItemById(itemId);
-      var sourceItem = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.ITEMS, itemId);
-      var normalizedUnitOfMeasureId = await ensureValidQuantityForUnit(normalizedQuantity, unitOfMeasureId);
+      await requireItemById(itemId, db);
+      var sourceItem = await db.readByKey(window.KaPStores.STORE_NAMES.ITEMS, itemId);
+      var normalizedUnitOfMeasureId = await ensureValidQuantityForUnit(normalizedQuantity, unitOfMeasureId, db);
       snapshotItems.push({
         itemId: itemId,
         name: safeName,
@@ -1203,8 +1213,8 @@
       });
     }
 
-    await updateVersionSnapshot(recipeId, versionId, snapshotItems, version.snapshotInstructions);
-    return getVersionItems(recipeId, versionId);
+    await updateVersionSnapshot(recipeId, versionId, snapshotItems, version.snapshotInstructions, db);
+    return getVersionItems(recipeId, versionId, db);
   }
 
   async function updateVersionItem(recipeId, versionId, versionItemId, name, quantity, quantityText, description, unitOfMeasureId, isOptional) {
