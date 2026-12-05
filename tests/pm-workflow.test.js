@@ -253,6 +253,47 @@ test('declining AI commit leaves file edits but does not stage or commit them', 
   assert.match(fs.readFileSync(f.task, 'utf8'), /Validation: test preparation completed/);
 });
 
+test('dirty dev selects a task and offers publishing only after an approved AI commit', t => {
+  const f = repository(t);
+  git(f, ['switch', 'dev']);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'dev work\n');
+  const result = invokeRepository(f, ['y', '1', '', 'y', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const commitSuggestion = result.stdout.indexOf('Review and commit changes with AI assistance');
+  const selection = result.stdout.indexOf('Choose the task for this work');
+  const publishSuggestion = result.stdout.indexOf('Publish dev for testing');
+  assert.ok(commitSuggestion >= 0 && selection > commitSuggestion && publishSuggestion > selection);
+  assert.doesNotMatch(result.stdout, /No unique task/);
+  assert.ok(fs.readFileSync(path.join(f.remote, 'prompt.txt'), 'utf8').includes(f.task));
+  assert.equal(git(f, ['status', '--short']), '');
+  assert.equal(git(f, ['branch', '--show-current']), 'dev');
+  assert.equal(fs.existsSync(path.join(f.root, 'invoked.txt')), false);
+});
+
+test('cancelling task selection on dirty dev leaves changes untouched', t => {
+  const f = repository(t);
+  git(f, ['switch', 'dev']);
+  const head = git(f, ['rev-parse', 'HEAD']);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'dev work\n');
+  const result = invokeRepository(f, ['y', '0']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(git(f, ['rev-parse', 'HEAD']), head);
+  assert.equal(git(f, ['diff', '--cached']), '');
+  assert.equal(fs.existsSync(path.join(f.remote, 'prompt.txt')), false);
+  assert.equal(fs.existsSync(path.join(f.root, 'invoked.txt')), false);
+});
+
+test('dirty main keeps the release suggestion rather than the AI commit flow', t => {
+  const f = repository(t);
+  git(f, ['switch', '-c', 'main']);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'release work\n');
+  const result = invokeRepository(f, ['y', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Prepare a production release/);
+  assert.doesNotMatch(result.stdout, /Review and commit changes with AI assistance|Choose the task/);
+  assert.equal(fs.existsSync(path.join(f.remote, 'prompt.txt')), false);
+});
+
 test('approved PR promotion switches to dev and separately approves the In review update', t => {
   const f = repository(t);
   fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');

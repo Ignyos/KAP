@@ -337,16 +337,17 @@ function Invoke-PMWorkflow {
       Write-Warning 'No unique task matches this branch. Select a task before task-specific actions.'
     }
 
-    $suggestion = if ($context.Branch -eq 'dev') { 'Publish dev for testing?' }
+    $needsCommit = $context.Status.Count -gt 0 -and $context.Branch -notin @('', 'main')
+    $suggestion = if ($needsCommit) { 'Review and commit changes with AI assistance?' }
+    elseif ($context.Branch -eq 'dev') { 'Publish dev for testing?' }
     elseif ($context.Branch -eq 'main') { 'Prepare a production release?' }
     elseif (-not $context.Branch) { 'Detached HEAD: open the full menu?' }
-    elseif ($context.Status.Count) { 'Review and commit changes with AI assistance before promotion?' }
     else { 'Promote this branch to dev for testing?' }
     Write-PMBanner $suggestion
-    $yesDescription = if ($context.Branch -eq 'dev') { 'Publish dev for testing (build, commit, push)' }
+    $yesDescription = if ($needsCommit) { 'Prepare an AI commit message and task notes, then review the commit' }
+    elseif ($context.Branch -eq 'dev') { 'Publish dev for testing (build, commit, push)' }
     elseif ($context.Branch -eq 'main') { 'Run production release (prepare files, commit, tag, push)' }
     elseif (-not $context.Branch) { 'Open task management and other actions' }
-    elseif ($context.Status.Count) { 'Prepare an AI commit message and task notes, then review the commit' }
     else { 'Review promotion to dev through a PR (push, create, merge)' }
     Write-Host "[Y] $yesDescription"
     Write-Host '[N] Exit without taking action'
@@ -358,15 +359,17 @@ function Invoke-PMWorkflow {
     if ($answer -match '^(n|no)$') { return }
     $suggestedAction = $null
     if ($answer -match '^(y|yes)$' -and $context.Branch) {
-      if ($context.Branch -eq 'dev') { $suggestedAction = 'Dev Publish (Build+Commit+Push)' }
+      if ($needsCommit) {
+        if ($null -eq $task) { $task = Select-PMTask -Tasks $tasks }
+        if ($null -eq $task) { return }
+        if (-not (Invoke-PMCommit -RootPath $RootPath -Task $task -Branch $context.Branch)) { return }
+        continue
+      }
+      elseif ($context.Branch -eq 'dev') { $suggestedAction = 'Dev Publish (Build+Commit+Push)' }
       elseif ($context.Branch -eq 'main') { $suggestedAction = 'Release' }
       else {
         if ($null -eq $task) { $task = Select-PMTask -Tasks $tasks }
         if ($null -eq $task) { return }
-        if ($context.Status.Count) {
-          if (-not (Invoke-PMCommit -RootPath $RootPath -Task $task -Branch $context.Branch)) { return }
-          continue
-        }
         Invoke-PMPromotion -RootPath $RootPath -Task $task -Branch $context.Branch -Statuses $statuses
         return
       }
