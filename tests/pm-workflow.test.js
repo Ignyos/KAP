@@ -32,7 +32,7 @@ ${inputs.map(s => `$global:answers.Enqueue(${quote(s)})`).join('\n')}
 function Read-Host {
   param($Prompt)
   Write-Host $Prompt
-  if (${suggested ? '$false' : '$true'} -and $Prompt -eq '[Y]es, [N]o, [O]ther') { return 'o' }
+  if (${suggested ? '$false' : '$true'} -and $Prompt -eq 'Choose Y, N, or O') { return 'o' }
   if (-not $global:answers.Count) { throw "Unexpected prompt: $Prompt" }
   $global:answers.Dequeue()
 }
@@ -206,6 +206,19 @@ test('Yes on dev suggests publishing but still requires separate execution appro
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Publish dev for testing/);
   assert.equal(fs.existsSync(path.join(f.root, 'invoked.txt')), false);
+});
+
+test('shared branches explain choices without trying to match a task', t => {
+  for (const branch of ['dev', 'main']) {
+    const f = fixture(t);
+    fs.writeFileSync(f.task, `# Test\n\nWorking branch: ${branch}\nProduction deployment date: Pending deployment\n`);
+    const result = invoke(f, ['n'], branch, true);
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /No unique task|Task: feature.test/);
+    assert.match(result.stdout, /\[N\] Exit without taking action/);
+    assert.match(result.stdout, /\[O\] Task management and other actions/);
+    assert.match(result.stdout, branch === 'dev' ? /\[Y\] Publish dev for testing/ : /\[Y\] Run production release/);
+  }
 });
 
 test('dirty branch copies task-aware prompt and commits AI edits only after approval', t => {

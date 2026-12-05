@@ -66,6 +66,16 @@ function Confirm-PMAction {
   (Read-Host "$Prompt [y/N]") -match '^(y|yes)$'
 }
 
+function Write-PMBanner {
+  param([string]$Text)
+  if ($Host.UI.SupportsVirtualTerminal) {
+    Write-Host "`e[48;2;255;165;0m`e[30m $Text `e[0m"
+  }
+  else {
+    Write-Host " $Text " -BackgroundColor DarkYellow -ForegroundColor Black
+  }
+}
+
 function Invoke-PMGit {
   param([string[]]$Arguments)
   $output = & git @Arguments 2>&1
@@ -138,12 +148,11 @@ Prepare a commit in the local repository at $RootPath on branch $Branch.
     Write-Host 'Review full changes with git diff and git diff --cached, including untracked file contents.' -ForegroundColor Cyan
     $fingerprint = Get-PMChangeFingerprint
     Write-Host ''
+    Write-PMBanner 'SUGGESTED COMMIT MESSAGE'
     if ($Host.UI.SupportsVirtualTerminal) {
-      Write-Host "`e[48;2;255;165;0m`e[30m SUGGESTED COMMIT MESSAGE `e[0m"
       Write-Host "`e[38;2;255;165;0m$($message.TrimEnd())`e[0m"
     }
     else {
-      Write-Host ' SUGGESTED COMMIT MESSAGE ' -BackgroundColor DarkYellow -ForegroundColor Black
       Write-Host $message.TrimEnd() -ForegroundColor DarkYellow
     }
     if (-not (Confirm-PMAction 'Stage ALL working-tree changes, including AI-edited task files, and commit with this message?')) {
@@ -314,14 +323,17 @@ function Invoke-PMWorkflow {
     $tasks = @(Get-PMTasks -RootPath $RootPath -Statuses $statuses)
     Write-Host "`nBranch: $(if ($context.Branch) { $context.Branch } else { 'Detached HEAD' })"
     Write-Host "Status: $(if ($context.Status.Count) { 'dirty working tree' } else { 'clean working tree' })"
-    $matches = @($tasks | Where-Object { $_.Branch -eq $context.Branch })
+    $matches = @()
     if ($selectedPath) { $matches = @($tasks | Where-Object { $_.Path -eq $selectedPath }) }
+    elseif ($context.Branch -notin @('', 'dev', 'main')) {
+      $matches = @($tasks | Where-Object { $_.Branch -eq $context.Branch })
+    }
     $task = $null
     if ($matches.Count -eq 1) {
       $task = $matches[0]
       Write-Host "Task: $($task.Name) [$($task.Status)]"
     }
-    else {
+    elseif ($context.Branch -notin @('', 'dev', 'main')) {
       Write-Warning 'No unique task matches this branch. Select a task before task-specific actions.'
     }
 
@@ -330,9 +342,17 @@ function Invoke-PMWorkflow {
     elseif (-not $context.Branch) { 'Detached HEAD: open the full menu?' }
     elseif ($context.Status.Count) { 'Review and commit changes with AI assistance before promotion?' }
     else { 'Promote this branch to dev for testing?' }
-    Write-Host $suggestion -ForegroundColor Cyan
+    Write-PMBanner $suggestion
+    $yesDescription = if ($context.Branch -eq 'dev') { 'Publish dev for testing (build, commit, push)' }
+    elseif ($context.Branch -eq 'main') { 'Run production release (prepare files, commit, tag, push)' }
+    elseif (-not $context.Branch) { 'Open task management and other actions' }
+    elseif ($context.Status.Count) { 'Prepare an AI commit message and task notes, then review the commit' }
+    else { 'Review promotion to dev through a PR (push, create, merge)' }
+    Write-Host "[Y] $yesDescription"
+    Write-Host '[N] Exit without taking action'
+    Write-Host '[O] Task management and other actions (including changing task status)'
     do {
-      $answer = Read-Host '[Y]es, [N]o, [O]ther'
+      $answer = Read-Host 'Choose Y, N, or O'
       if ($answer -notmatch '^(y|yes|n|no|o|other)$') { Write-Warning 'Choose Yes, No, or Other explicitly.' }
     } while ($answer -notmatch '^(y|yes|n|no|o|other)$')
     if ($answer -match '^(n|no)$') { return }
@@ -351,7 +371,7 @@ function Invoke-PMWorkflow {
         return
       }
     }
-    $actions = @('Select a task', 'Move a task to another status')
+    $actions = @('Select a task', 'Change task status (Backlog, Planned, In progress, In review, Done)')
     if ($context.Branch -eq 'dev') {
       $actions += @('Dev Publish (Build+Commit+Push)', 'Dev Publish (Build+Commit, No Push)')
     }

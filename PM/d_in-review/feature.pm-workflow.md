@@ -29,7 +29,8 @@ that dovetails with the existing development and production release scripts.
   Dev Publish modes are available only on dev; Release is available only on main.
 - Clean is available on every branch, with explicit approval acknowledging
   deletion of all application source files and other contents in docs.
-- Warn when a branch has no unique matching task and allow explicit selection.
+- Warn when a working branch has no unique matching task and allow explicit
+  selection. Do not automatically match tasks or display that warning on dev or main.
 - Allow any status move after confirmation; moving to Done requires a confirmed
   successful production deployment date.
 - Status moves edit files only and preserve relative inline Markdown links.
@@ -38,8 +39,10 @@ that dovetails with the existing development and production release scripts.
 ## Suggested Action Entry Flow
 - Initially show the current branch and a compact clean/dirty working-tree
   summary instead of listing individual file statuses.
-- Show a colored suggested-action header based on the branch and working-tree
-  state, with explicit Yes, No, and Other choices.
+- Show an orange-and-black suggested-action header based on the branch and
+  working-tree state, with explicit Yes, No, and Other choices explaining their effects.
+- Label Other as task management and other actions, including changing task
+  status; list the available statuses in the Change task status menu label.
 - Other opens the full menu.
 - No exits without taking action.
 - On a clean working branch, suggest promotion to dev for testing.
@@ -119,10 +122,9 @@ that dovetails with the existing development and production release scripts.
 - `git diff --check` passed during commit preparation.
 
 ## Remaining Work
-- Review the prepared commit message and all candidate changes, including the
-  shared task-metadata additions, before approving the commit.
-- Validate the interactive approval flow in VS Code and real GitHub promotion
-  when authorized. This task has not yet been promoted to dev or production.
+- The user reported that the PM Workflow completed successfully and moved this
+  task to In review for continued real-world use. Production deployment is pending.
+- Validate the clarified menu labels and shared-branch behavior during continued use.
 - Dev-to-main automation remains undefined and is not implemented.
 
 ## Open Questions

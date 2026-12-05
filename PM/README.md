@@ -44,8 +44,11 @@ PM Workflow is the sole Run/Debug configuration; the underlying scripts remain
 available for direct execution.
 
 The entry prompt shows only the branch and a clean/dirty summary, then suggests
-an action. Choose Yes to proceed, No to exit, or Other for the full menu. Enter
-alone does not approve an action.
+an action in an orange-and-black header. Each choice explains its effect:
+Yes proceeds to the suggested workflow, No exits, and Other opens task management
+and other actions, including Change task status. Enter alone does not approve an
+action. On dev and main, no automatic task match is expected or warned about;
+select a task explicitly when using task-management actions.
 
 On a dirty working branch, the suggested flow copies an AI preparation prompt
 to the clipboard. AI is asked to update only the correlated or selected task
