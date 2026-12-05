@@ -50,13 +50,17 @@ and other actions, including Change task status. Enter alone does not approve an
 action. On dev and main, no automatic task match is expected or warned about;
 select a task explicitly when using task-management actions.
 
-On a dirty working branch, the suggested flow copies an AI preparation prompt
+On a dirty working branch or dirty dev, the suggested flow copies an AI preparation prompt
 to the clipboard. AI is asked to update only the correlated or selected task
 with factual work and validation notes and to write a temporary commit-message
 file. After the pause, review all changes and the message before approving
 staging and committing **all** working-tree changes. Declining leaves file edits
 intact without staging or committing. The temporary message file is removed
 when this flow ends.
+On dev, explicitly select the task for AI notes; no branch match is inferred.
+After an approved commit, the script reassesses the tree and offers publishing
+on clean dev or promotion on a clean working branch, with separate approval.
+Main retains its existing release preparation flow.
 
 On a clean working branch, the suggestion promotes to dev through GitHub CLI:
 fetch origin/dev, check conflicts, then request separate approval before pushing

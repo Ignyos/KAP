@@ -1,6 +1,6 @@
 # PM Workflow
 
-Working branch: feature/pm-workflow
+Working branch: feature/pm-workflow-dirty-dev
 Production deployment date: Pending deployment
 
 ## Purpose
@@ -46,12 +46,14 @@ that dovetails with the existing development and production release scripts.
 - Other opens the full menu.
 - No exits without taking action.
 - On a clean working branch, suggest promotion to dev for testing.
-- On a dirty working branch, suggest reviewing and committing changes before
-  promotion.
-- On dev, suggest publishing for testing; on main, suggest preparing a release.
+- On a dirty working branch or dirty dev, suggest AI-assisted review and committing
+  before promotion or publishing.
+- On dirty dev, explicitly select the task for AI notes rather than inferring
+  a branch match.
+- On clean dev, suggest publishing for testing; on main, retain release preparation.
 - Enter alone does not approve a push or merge.
 
-## Dirty Working Branch Commit Flow
+## Dirty Working Branch and Dev Commit Flow
 - Show the changes being considered for the commit.
 - Generate an AI prompt and copy it to the clipboard for the user to give to AI.
 - The prompt requests a factual commit message based on the changes.
@@ -68,8 +70,9 @@ that dovetails with the existing development and production release scripts.
 - Pause for AI assistance and user review of the commit message and the files
   that will be committed, including AI-edited task documents.
 - Commit only after explicit approval; declining stops without committing.
-- After committing, reassess the branch and offer promotion to dev if it is clean.
-- Committing and promoting require separate approvals.
+- After committing, reassess the branch and offer promotion on a clean working
+  branch or publishing on clean dev.
+- Committing and promoting or publishing require separate approvals.
 - For now, authorize updates only to the correlated or explicitly selected task.
 - AI writes the message to a temporary plain-text file. The script displays it
   and the changed-file summary for review, and removes the temporary file on exit.
@@ -104,8 +107,14 @@ that dovetails with the existing development and production release scripts.
 - Automated tests cover approvals, AI task edits, commits, PR promotion and
   post-merge status updates, and conflict handling using isolated repositories.
 - Dev-to-main promotion remains manual.
+- The follow-up branch extends the existing AI-assisted commit flow to dirty dev;
+  the task stays In review during continued real-world validation.
 
 ## Validation Performed
+- On 2026-12-05, the dirty-dev follow-up passed all 28 tests with
+  `node --test tests\pm-workflow.test.js tests\release-sync.test.js`. New cases
+  cover explicit task selection on dirty dev, reassessment before publishing,
+  cancellation without committing, and unchanged dirty-main release behavior.
 - On 2026-12-05, `node --test tests\pm-workflow.test.js tests\release-sync.test.js`
   passed all 24 tests.
 - PM tests exercise menu selection, task moves and link preservation, deployment
