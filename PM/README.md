@@ -6,6 +6,25 @@
 - This README holds roadmap priorities and sequencing.
 - Task files hold requirements and details.
 
+## Working Branch Reference
+
+Every task document must include a single `Working branch: <branch-name>` line
+immediately after its title, separated by a blank line. Use the exact Git branch
+name as plain text so the PM workflow script can correlate a branch with its task.
+
+Use `Working branch: Pending assignment` when no working branch has been chosen.
+Assign the branch before implementation begins. Keep the reference when the task
+moves between statuses, including after its branch is merged or deleted.
+
+## Production Deployment Date
+
+Every task document must include a single `Production deployment date: <date>`
+line immediately after its working-branch field. Use `YYYY-MM-DD` for the date
+of successful production deployment, or `Pending deployment` until then.
+
+Record the date only after production deployment succeeds. Retain it as a
+reference for task cleanup; it does not replace the folder-based status.
+
 ## Statuses
 
 Task documents are organized by status:
@@ -15,3 +34,42 @@ Task documents are organized by status:
 - `c_in-progress/`: Tasks currently being implemented or actively worked on.
 - `d_in-review/`: Tasks merged into dev and awaiting approval to merge into production. Work awaiting validation before merging into dev remains In progress.
 - `e_done/`: Tasks merged into production.
+
+## Interactive Workflow
+
+Run `.\pm-workflow.ps1` from PowerShell 7, or choose **PM Workflow** in VS Code's
+Run/Debug menu. The script shows branch and working-tree context, correlates
+tasks using their working-branch field, and allows explicit task selection.
+PM Workflow is the sole Run/Debug configuration; the underlying scripts remain
+available for direct execution.
+
+The entry prompt shows only the branch and a clean/dirty summary, then suggests
+an action. Choose Yes to proceed, No to exit, or Other for the full menu. Enter
+alone does not approve an action.
+
+On a dirty working branch, the suggested flow copies an AI preparation prompt
+to the clipboard. AI is asked to update only the correlated or selected task
+with factual work and validation notes and to write a temporary commit-message
+file. After the pause, review all changes and the message before approving
+staging and committing **all** working-tree changes. Declining leaves file edits
+intact without staging or committing. The temporary message file is removed
+when this flow ends.
+
+On a clean working branch, the suggestion promotes to dev through GitHub CLI:
+fetch origin/dev, check conflicts, then request separate approval before pushing
+the branch and creating/merging a PR. After a confirmed merge, local dev is
+fast-forwarded to origin/dev. The script then offers moving the task to In review,
+followed by separate approval to commit and push the status update. A failure or
+declined status update does not undo the PR merge. Diverged local dev stops the
+workflow rather than resetting it.
+
+Status moves require confirmation, update relative inline Markdown links to the
+task, and do not commit, push, or merge. Moving to Done requires the date of
+successful production deployment. The script does not verify deployment itself.
+
+On `dev`, the menu offers both existing Dev Publish modes; on `main`, it offers
+Release. Clean is available on every branch and requires explicit confirmation
+that it deletes all contents of `docs`, including application source files.
+These actions require confirmation, preserve the invoked script's
+prompts, and exit the PM workflow when finished. Errors stop the workflow.
+Dev-to-main promotion remains manual; Release still runs on main.

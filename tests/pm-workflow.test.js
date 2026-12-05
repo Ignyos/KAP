@@ -1,0 +1,309 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kap-pm-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'PM'));
+  for (const status of ['a_backlog', 'b_planned', 'c_in-progress', 'd_in-review', 'e_done']) {
+    fs.mkdirSync(path.join(root, 'PM', status));
+  }
+  fs.copyFileSync(path.join(__dirname, '..', 'PM', 'README.md'), path.join(root, 'PM', 'README.md'));
+  fs.copyFileSync(path.join(__dirname, '..', 'pm-workflow.ps1'), path.join(root, 'pm-workflow.ps1'));
+  const task = path.join(root, 'PM', 'c_in-progress', 'feature.test.md');
+  fs.writeFileSync(task, '# Test\n\nWorking branch: feature/test\nProduction deployment date: Pending deployment\n');
+  fs.writeFileSync(path.join(root, 'README.md'), '[Task](PM/c_in-progress/feature.test.md#purpose)\n');
+  for (const script of ['clean.ps1', 'dev-publish.ps1', 'release.ps1']) {
+    fs.writeFileSync(path.join(root, script), "param([string]$RequiredBranch, [switch]$NoPush)\nSet-Content invoked.txt \"$RequiredBranch $NoPush\"\n$global:LASTEXITCODE = 0\n");
+  }
+  return { root, task };
+}
+
+function invoke(f, inputs, branch = 'feature/test', suggested = false) {
+  const quote = s => `'${s.replace(/'/g, "''")}'`;
+  const command = `
+$ErrorActionPreference = 'Stop'
+$global:answers = [Collections.Generic.Queue[string]]::new()
+${inputs.map(s => `$global:answers.Enqueue(${quote(s)})`).join('\n')}
+function Read-Host {
+  param($Prompt)
+  Write-Host $Prompt
+  if (${suggested ? '$false' : '$true'} -and $Prompt -eq '[Y]es, [N]o, [O]ther') { return 'o' }
+  if (-not $global:answers.Count) { throw "Unexpected prompt: $Prompt" }
+  $global:answers.Dequeue()
+}
+function git {
+  $global:LASTEXITCODE = 0
+  if ($args[0] -eq 'branch') { return ${quote(branch)} }
+  if ($args[0] -eq 'ls-files') { return @('README.md', 'PM/c_in-progress/feature.test.md') }
+}
+& .\\pm-workflow.ps1
+`;
+  return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: f.root, encoding: 'utf8' });
+}
+
+function git(f, args) {
+  const result = spawnSync('git', args, { cwd: f.root, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  return result.stdout.trim();
+}
+
+function repository(t) {
+  const f = fixture(t);
+  f.remote = fs.mkdtempSync(path.join(os.tmpdir(), 'kap-pm-remote-'));
+  t.after(() => fs.rmSync(f.remote, { recursive: true, force: true }));
+  git(f, ['init', '-b', 'dev']);
+  git(f, ['config', 'user.name', 'PM Test']);
+  git(f, ['config', 'user.email', 'pm-test@example.invalid']);
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'base']);
+  git(f, ['init', '--bare', f.remote]);
+  git(f, ['remote', 'add', 'origin', f.remote]);
+  git(f, ['push', 'origin', 'dev']);
+  git(f, ['switch', '-c', 'feature/test']);
+  return f;
+}
+
+function invokeRepository(f, inputs, { changeDuringApproval = false, prState = 'MERGED' } = {}) {
+  const quote = s => `'${s.replace(/'/g, "''")}'`;
+  const command = `
+$ErrorActionPreference = 'Stop'
+$global:answers = [Collections.Generic.Queue[string]]::new()
+${inputs.map(s => `$global:answers.Enqueue(${quote(s)})`).join('\n')}
+function Read-Host {
+  param($Prompt)
+  Write-Host $Prompt
+  if (${changeDuringApproval ? '$true' : '$false'} -and $Prompt -like 'Stage ALL*') {
+    Set-Content -LiteralPath new.txt -Value 'changed during approval'
+  }
+  if (-not $global:answers.Count) { throw "Unexpected prompt: $Prompt" }
+  $global:answers.Dequeue()
+}
+function Set-Clipboard {
+  param($Value)
+  Set-Content -LiteralPath ${quote(path.join(f.remote, 'prompt.txt'))} -Value $Value
+  $messagePath = [regex]::Match($Value, '(?m)^\\s+(?<path>[^\\r\\n]*kap-commit-[^\\r\\n]+\\.txt)\\r?$').Groups['path'].Value.Trim()
+  Set-Content -LiteralPath $messagePath -Value 'feat: implement test work'
+  Add-Content -LiteralPath ${quote(f.task)} -Value 'Validation: test preparation completed.'
+}
+function gh {
+  Add-Content -LiteralPath ${quote(path.join(f.remote, 'gh.log'))} -Value ($args -join ' ')
+  $global:LASTEXITCODE = 0
+  if ($args[1] -eq 'create') { return 'https://example.invalid/pr/1' }
+  if ($args[1] -eq 'merge') {
+    $head = & git rev-parse feature/test
+    & git --git-dir ${quote(f.remote)} update-ref refs/heads/dev $head
+  }
+  if ($args[1] -eq 'view') { return ${quote(prState)} }
+}
+& .\\pm-workflow.ps1
+`;
+  return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    cwd: f.root, encoding: 'utf8'
+  });
+}
+
+test('confirmed move records deployment date and updates incoming links', t => {
+  const f = fixture(t);
+  fs.appendFileSync(f.task, '\n[Sibling](<sibling task.md> "Details")\n');
+  const result = invoke(f, ['2', '5', 'invalid', '2026-01-01', 'y', '0']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(fs.existsSync(f.task), false);
+  assert.match(fs.readFileSync(path.join(f.root, 'PM', 'e_done', 'feature.test.md'), 'utf8'),
+    /Production deployment date: 2026-01-01/);
+  assert.match(fs.readFileSync(path.join(f.root, 'PM', 'e_done', 'feature.test.md'), 'utf8'),
+    /\[Sibling\]\(<\.\.\/c_in-progress\/sibling task.md> "Details"\)/);
+  assert.equal(fs.readFileSync(path.join(f.root, 'README.md'), 'utf8'),
+    '[Task](PM/e_done/feature.test.md#purpose)\n');
+});
+
+test('declined move changes no files', t => {
+  const f = fixture(t);
+  const before = fs.readFileSync(f.task, 'utf8');
+  const result = invoke(f, ['2', '4', 'n', '0']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(f.task, 'utf8'), before);
+});
+
+test('selecting a task does not move it and working branches have no publish actions', t => {
+  const f = fixture(t);
+  const result = invoke(f, ['1', '1', '0'], 'feature/unmatched');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /No unique task/);
+  assert.doesNotMatch(result.stdout, /Dev Publish|3\) Release/);
+  assert.equal(fs.existsSync(f.task), true);
+});
+
+test('dev NoPush invokes the existing workflow with the correct arguments and exits', t => {
+  const f = fixture(t);
+  const result = invoke(f, ['4', 'y'], 'dev');
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(fs.readFileSync(path.join(f.root, 'invoked.txt'), 'utf8').trim(), 'dev True');
+});
+
+test('main declines release without invoking it', t => {
+  const f = fixture(t);
+  const result = invoke(f, ['3', 'n'], 'main');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(path.join(f.root, 'invoked.txt')), false);
+});
+
+test('main invokes release after approval and exits', t => {
+  const f = fixture(t);
+  const result = invoke(f, ['3', 'y'], 'main');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(path.join(f.root, 'invoked.txt')), true);
+});
+
+test('destination collisions stop without overwriting a task', t => {
+  const f = fixture(t);
+  const destination = path.join(f.root, 'PM', 'd_in-review', 'feature.test.md');
+  fs.copyFileSync(f.task, destination);
+  const before = fs.readFileSync(destination, 'utf8');
+  const result = invoke(f, ['2', '1', '4']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Destination already exists/);
+  assert.equal(fs.existsSync(f.task), true);
+  assert.equal(fs.readFileSync(destination, 'utf8'), before);
+});
+
+test('invoked workflow errors stop the PM script explicitly', t => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, 'dev-publish.ps1'), 'throw "Publish failed"\n');
+  const result = invoke(f, ['3', 'y'], 'dev');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Publish failed/);
+});
+
+test('Clean is available on working branches and runs only after approval', t => {
+  const f = fixture(t);
+  const declined = invoke(f, ['3', 'n']);
+  assert.equal(declined.status, 0, declined.stderr);
+  assert.match(declined.stdout, /deletes ALL contents.*including application source files/);
+  assert.equal(fs.existsSync(path.join(f.root, 'invoked.txt')), false);
+  const approved = invoke(f, ['3', 'y']);
+  assert.equal(approved.status, 0, approved.stderr);
+  assert.equal(fs.existsSync(path.join(f.root, 'invoked.txt')), true);
+});
+
+test('suggested prompt rejects Enter as approval and No exits without displaying the menu', t => {
+  const f = fixture(t);
+  const result = invoke(f, ['', 'n'], 'feature/test', true);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Status: clean working tree/);
+  assert.match(result.stdout, /Promote this branch to dev for testing/);
+  assert.match(result.stdout, /Choose Yes, No, or Other explicitly/);
+  assert.doesNotMatch(result.stdout, /Choose an action/);
+});
+
+test('Yes on dev suggests publishing but still requires separate execution approval', t => {
+  const f = fixture(t);
+  const result = invoke(f, ['y', 'n'], 'dev', true);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Publish dev for testing/);
+  assert.equal(fs.existsSync(path.join(f.root, 'invoked.txt')), false);
+});
+
+test('dirty branch copies task-aware prompt and commits AI edits only after approval', t => {
+  const f = repository(t);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
+  const result = invokeRepository(f, ['y', '', 'y', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Status: dirty working tree/);
+  assert.match(result.stdout, /Status: clean working tree/);
+  const review = result.stdout.indexOf('Review full changes with git diff');
+  const banner = result.stdout.indexOf('SUGGESTED COMMIT MESSAGE');
+  const message = result.stdout.indexOf('feat: implement test work', banner);
+  const approval = result.stdout.indexOf('Stage ALL working-tree changes', message);
+  assert.ok(review >= 0 && banner > review && message > banner && approval > message);
+  const prompt = fs.readFileSync(path.join(f.remote, 'prompt.txt'), 'utf8');
+  assert.ok(prompt.includes(f.task));
+  assert.match(prompt, /Do not move task files/);
+  assert.match(git(f, ['log', '-1', '--format=%B']), /feat: implement test work[\s\S]*Co-authored-by: Copilot/);
+  assert.match(fs.readFileSync(f.task, 'utf8'), /Validation: test preparation completed/);
+  assert.equal(git(f, ['status', '--short']), '');
+  assert.equal(fs.existsSync(path.join(f.remote, 'gh.log')), false);
+});
+
+test('declining AI commit leaves file edits but does not stage or commit them', t => {
+  const f = repository(t);
+  const head = git(f, ['rev-parse', 'HEAD']);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
+  const result = invokeRepository(f, ['y', '', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(git(f, ['rev-parse', 'HEAD']), head);
+  assert.equal(git(f, ['diff', '--cached']), '');
+  assert.match(fs.readFileSync(f.task, 'utf8'), /Validation: test preparation completed/);
+});
+
+test('approved PR promotion switches to dev and separately approves the In review update', t => {
+  const f = repository(t);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'test implementation']);
+  const result = invokeRepository(f, ['y', 'y', 'y', 'y']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(git(f, ['branch', '--show-current']), 'dev');
+  assert.equal(fs.existsSync(f.task), false);
+  const task = path.join(f.root, 'PM', 'd_in-review', 'feature.test.md');
+  assert.match(fs.readFileSync(task, 'utf8'), /Production deployment date: Pending deployment/);
+  assert.match(fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8'), /pr merge .* --merge --match-head-commit/);
+  assert.equal(git(f, ['status', '--short']), '');
+  assert.equal(git(f, ['rev-parse', 'dev']), git(f, ['rev-parse', 'origin/dev']));
+});
+
+test('conflicting promotion stops before approval or any PR creation', t => {
+  const f = repository(t);
+  fs.writeFileSync(path.join(f.root, 'README.md'), 'feature version\n');
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'feature edit']);
+  git(f, ['switch', 'dev']);
+  fs.writeFileSync(path.join(f.root, 'README.md'), 'dev version\n');
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'dev edit']);
+  git(f, ['push', 'origin', 'dev']);
+  git(f, ['switch', 'feature/test']);
+  const result = invokeRepository(f, ['y']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Promotion conflict check failed/);
+  assert.equal(fs.existsSync(path.join(f.remote, 'gh.log')), false);
+  assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
+});
+
+test('content changes during commit approval stop before staging', t => {
+  const f = repository(t);
+  const head = git(f, ['rev-parse', 'HEAD']);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
+  const result = invokeRepository(f, ['y', '', 'y'], { changeDuringApproval: true });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Repository state changed during approval/);
+  assert.equal(git(f, ['rev-parse', 'HEAD']), head);
+  assert.equal(git(f, ['diff', '--cached']), '');
+});
+
+test('declining promotion does not push the working branch or create a PR', t => {
+  const f = repository(t);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'test implementation']);
+  const result = invokeRepository(f, ['y', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(git(f, ['ls-remote', '--heads', 'origin', 'feature/test']), '');
+  assert.equal(fs.existsSync(path.join(f.remote, 'gh.log')), false);
+});
+
+test('unconfirmed PR merge does not move the task or switch to dev', t => {
+  const f = repository(t);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'test implementation']);
+  const result = invokeRepository(f, ['y', 'y'], { prState: 'OPEN' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /PR merge is not confirmed/);
+  assert.equal(fs.existsSync(f.task), true);
+  assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
+});

@@ -1,5 +1,8 @@
 # User Guide
 
+Working branch: Pending assignment
+Production deployment date: Pending deployment
+
 ## Purpose
 Provide a User Guide page in the application to help users understand how to use KAP.
 

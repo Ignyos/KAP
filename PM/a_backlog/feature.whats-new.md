@@ -1,5 +1,8 @@
 # What's New Requirements
 
+Working branch: Pending assignment
+Production deployment date: Pending deployment
+
 ## Status
 Future feature; not yet implemented.
 

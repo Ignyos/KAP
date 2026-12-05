@@ -1,5 +1,8 @@
 # Non-Recipe List Item Improvements Requirements
 
+Working branch: feature/non-recipe-list-item-improvements
+Production deployment date: Pending deployment
+
 ## Purpose
 Capture the initial scope for improving non-recipe list items. Details remain open for discussion.
 
