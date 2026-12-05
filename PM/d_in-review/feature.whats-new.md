@@ -38,3 +38,15 @@ Alert returning users to deliberately written announcements about new features w
 - How should unavailable or invalid notice data and storage failures be surfaced and retried?
 - How should simultaneous tabs coordinate displaying and dismissing notices?
 - How should the initialization state and watermark be represented in the existing settings or a new metadata store?
+- Is the In review folder placement intentional? The document still describes
+  an unimplemented feature and has no assigned working branch.
+
+## Work and Validation Notes
+- Commit preparation on 2026-12-05 found only this task's relocation from
+  In progress to In review; no application implementation changes are candidates.
+- No What's New implementation files or announcement references were found in
+  the inspected application files. Implementation or successful promotion has
+  not been verified.
+- `git diff --check` passed. No feature tests were run for this documentation-only change.
+- Confirm the intended task status and resolve the open requirements before
+  treating this feature as implemented or ready for production.
