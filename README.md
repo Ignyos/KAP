@@ -28,3 +28,15 @@ Use the app online:
 ## Release Updates
 
 - Release history: https://github.com/Ignyos/KAP/releases
+
+## Release Sync
+
+After publishing a release, `release.ps1` checks for conflicts before asking
+whether to create and merge a main-to-dev pull request. Review the changes
+before approving. The remote sync requires GitHub CLI authentication and a Git
+version that supports `git merge-tree --write-tree`.
+
+With `-NoPush`, the script offers only a local main-to-dev merge; it does not
+publish the release or create a pull request. A declined or failed sync does
+not undo the release. Resolve conflicts or finish the sync separately rather
+than rerunning the release script just to retry the sync.

@@ -1,0 +1,129 @@
+# PM Workflow
+
+Working branch: feature/pm-workflow
+Production deployment date: Pending deployment
+
+## Purpose
+Provide one interactive PowerShell entry point for project-management actions
+that dovetails with the existing development and production release scripts.
+
+## Confirmed Requirements
+- One script presents a menu of PM actions.
+- Detect the current Git branch and use the task's working-branch reference to
+  correlate it with a task document.
+- Offer logical actions based on the current branch and task status.
+- Allow moving a task document from one status folder to another.
+- Use the status definitions in the PM README; the task's folder remains the
+  source of truth for its status.
+- Every task document includes the working-branch field defined in the PM README.
+- Every task document includes the production-deployment-date field defined in
+  the PM README. Record successful production deployment as `YYYY-MM-DD`; leave
+  it pending until deployment succeeds and retain it for cleanup reference.
+- Add a PM Workflow Run/Debug configuration in VS Code that launches the script.
+- Call the existing clean, dev-publish, and release scripts directly when appropriate,
+  rather than attempting to start another VS Code Run/Debug configuration.
+- Use PM Workflow as the sole Run/Debug configuration; keep the underlying
+  scripts available for direct execution.
+- Preserve the invoked scripts' prompts and approval gates.
+- The full menu includes context, task selection, status moves, and Exit.
+  Dev Publish modes are available only on dev; Release is available only on main.
+- Clean is available on every branch, with explicit approval acknowledging
+  deletion of all application source files and other contents in docs.
+- Warn when a branch has no unique matching task and allow explicit selection.
+- Allow any status move after confirmation; moving to Done requires a confirmed
+  successful production deployment date.
+- Status moves edit files only and preserve relative inline Markdown links.
+- Exit after an invoked clean/publish/release workflow returns; failures stop with an error.
+
+## Suggested Action Entry Flow
+- Initially show the current branch and a compact clean/dirty working-tree
+  summary instead of listing individual file statuses.
+- Show a colored suggested-action header based on the branch and working-tree
+  state, with explicit Yes, No, and Other choices.
+- Other opens the full menu.
+- No exits without taking action.
+- On a clean working branch, suggest promotion to dev for testing.
+- On a dirty working branch, suggest reviewing and committing changes before
+  promotion.
+- On dev, suggest publishing for testing; on main, suggest preparing a release.
+- Enter alone does not approve a push or merge.
+
+## Dirty Working Branch Commit Flow
+- Show the changes being considered for the commit.
+- Generate an AI prompt and copy it to the clipboard for the user to give to AI.
+- The prompt requests a factual commit message based on the changes.
+- The prompt identifies the task document correlated with the working branch
+  and explicitly lists any other confirmed related task documents to update.
+  Do not infer additional task associations.
+- Instruct AI to update those task documents with factual notes about work
+  completed, validation performed, and remaining work, based on available evidence.
+- Keep implementation notes and task status consistent with confirmed progress.
+  Status is determined by the task's folder; a commit alone does not mean the task
+  has reached dev or production.
+- Do not move task documents or record a production deployment date without
+  confirmation that the corresponding promotion or deployment succeeded.
+- Pause for AI assistance and user review of the commit message and the files
+  that will be committed, including AI-edited task documents.
+- Commit only after explicit approval; declining stops without committing.
+- After committing, reassess the branch and offer promotion to dev if it is clean.
+- Committing and promoting require separate approvals.
+- For now, authorize updates only to the correlated or explicitly selected task.
+- AI writes the message to a temporary plain-text file. The script displays it
+  and the changed-file summary for review, and removes the temporary file on exit.
+- Display the message immediately before final commit approval under a black-text,
+  orange-background SUGGESTED COMMIT MESSAGE banner, with orange message text.
+  Hosts without ANSI color support use the closest built-in color, DarkYellow.
+- Stage all working-tree changes only after explicit approval, including AI
+  task edits. Check for changed repository content during approval before committing.
+
+## Working-to-Dev Promotion
+- Require a clean working branch and a correlated or explicitly selected task.
+- Fetch origin/dev and check for conflicts before requesting approval.
+- After approval, push the working branch, create a PR targeting dev, and merge
+  using a merge commit without bypassing repository checks.
+- Stop if the checked branch tips change, conflict checks fail, or PR creation
+  or merging fails. Confirm that GitHub reports the PR as merged.
+- After a successful merge, switch to local dev and fast-forward to origin/dev.
+  Stop rather than reset a diverged local dev.
+- Only then offer the task move to In review, with separate approval to commit
+  and push that status update. Leave the production-deployment date unchanged.
+- Declining or failing the post-merge update does not undo the promotion.
+
+## Current Implementation
+- The task working-branch field is documented and present in existing task files.
+- The production-deployment-date field is documented and present in existing
+  task files; all currently remain pending deployment.
+- The interactive script and PM Workflow VS Code entry point are implemented.
+- The suggested-action entry flow, clipboard-based AI commit flow, and
+  working-to-dev PR promotion are implemented.
+- The suggested commit message is highlighted immediately above approval with
+  an orange-and-black banner and orange text, with a DarkYellow fallback.
+- Automated tests cover approvals, AI task edits, commits, PR promotion and
+  post-merge status updates, and conflict handling using isolated repositories.
+- Dev-to-main promotion remains manual.
+
+## Validation Performed
+- On 2026-12-05, `node --test tests\pm-workflow.test.js tests\release-sync.test.js`
+  passed all 24 tests.
+- PM tests exercise menu selection, task moves and link preservation, deployment
+  date entry, explicit approvals, AI-assisted commits, content changes during
+  approval, conflict checks, and post-merge status updates.
+- After the commit-message display change on 2026-12-05,
+  `node --test tests\pm-workflow.test.js` passed all 18 PM tests, including
+  verification that the banner and message follow the change summary and precede
+  the approval prompt.
+- Git operations in these tests use isolated repositories; clipboard preparation
+  and GitHub CLI interactions are mocked. They do not verify a live GitHub PR.
+- A non-mutating smoke test on this working branch confirmed the compact
+  branch/status display, correlated task, suggested commit action, and No exit.
+- `git diff --check` passed during commit preparation.
+
+## Remaining Work
+- Review the prepared commit message and all candidate changes, including the
+  shared task-metadata additions, before approving the commit.
+- Validate the interactive approval flow in VS Code and real GitHub promotion
+  when authorized. This task has not yet been promoted to dev or production.
+- Dev-to-main automation remains undefined and is not implemented.
+
+## Open Questions
+- What are the exact dev-to-main promotion steps and gates?

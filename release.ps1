@@ -17,11 +17,8 @@ function Invoke-Git {
 
   $commandText = "git " + ($Args -join " ")
 
-  if ($WhatIfMode) {
+  if ($WhatIfMode -and -not $CaptureOutput) {
     Write-Host "[WhatIf] $commandText" -ForegroundColor Yellow
-    if ($CaptureOutput) {
-      return ""
-    }
     return
   }
 
@@ -165,6 +162,115 @@ function Write-ProdCname {
   Write-Host "Wrote production CNAME: $cnamePath" -ForegroundColor Green
 }
 
+function Sync-ReleaseToDev {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$TagName,
+    [switch]$LocalOnly
+  )
+
+  if ($LocalOnly) {
+    $target = 'dev'
+    Write-Host 'NoPush is enabled: remote sync is unavailable because the release has not been pushed.' -ForegroundColor Yellow
+  }
+  else {
+    Invoke-Git -Args @('fetch', 'origin', 'main', 'dev')
+    $target = 'origin/dev'
+    $remoteMain = Invoke-Git -Args @('rev-parse', 'origin/main') -CaptureOutput
+    $localMain = Invoke-Git -Args @('rev-parse', 'main') -CaptureOutput
+    if ($remoteMain -ne $localMain) {
+      throw 'origin/main does not match local main. Sync stopped; inspect the branches before retrying.'
+    }
+  }
+
+  $targetCommit = Invoke-Git -Args @('rev-parse', '--verify', "$target^{commit}") -CaptureOutput
+  $mainCommit = Invoke-Git -Args @('rev-parse', 'main^{commit}') -CaptureOutput
+  & git merge-base --is-ancestor $mainCommit $targetCommit
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host "$target already contains main; no sync is needed." -ForegroundColor Green
+    return
+  }
+  if ($LASTEXITCODE -ne 1) {
+    throw 'Unable to determine whether dev already contains main.'
+  }
+
+  $mergeCheck = & git merge-tree --write-tree $targetCommit $mainCommit 2>&1
+  if ($LASTEXITCODE -eq 1) {
+    Write-Warning "Main-to-dev sync has conflicts. No sync was performed.`n$($mergeCheck -join "`n")"
+    throw 'Resolve the main-to-dev conflicts before syncing.'
+  }
+  if ($LASTEXITCODE -ne 0) {
+    throw "Unable to check main-to-dev conflicts:`n$($mergeCheck -join "`n")"
+  }
+
+  Write-Host "Main-to-dev sync is conflict-free for $target at $targetCommit and main at $mainCommit." -ForegroundColor Cyan
+  Write-Host "Review the main-only changes with: git log --oneline $target..main; git diff --stat $target main" -ForegroundColor Cyan
+  if ($LocalOnly) {
+    if (-not (Confirm-YesNo -Prompt 'Merge main into local dev only? No remote changes will be made.' -DefaultNo)) {
+      Write-Host 'Local sync declined; no sync was performed.' -ForegroundColor Yellow
+      return
+    }
+    $currentMain = Invoke-Git -Args @('rev-parse', 'main^{commit}') -CaptureOutput
+    $currentDev = Invoke-Git -Args @('rev-parse', 'dev^{commit}') -CaptureOutput
+    if ($currentMain -ne $mainCommit -or $currentDev -ne $targetCommit) {
+      throw 'Local main or dev changed after the conflict check. Sync stopped; review the new branch state.'
+    }
+    Invoke-Git -Args @('switch', 'dev')
+    try {
+      Invoke-Git -Args @('merge', '--no-edit', 'main')
+    }
+    finally {
+      $status = Invoke-Git -Args @('status', '--porcelain') -CaptureOutput
+      if ([string]::IsNullOrWhiteSpace($status)) {
+        Invoke-Git -Args @('switch', 'main')
+      }
+      else {
+        Write-Warning 'The local dev worktree is not clean. Resolve the merge and return to main manually.'
+      }
+    }
+    Write-Host 'Local dev now contains main. Nothing was pushed.' -ForegroundColor Green
+    return
+  }
+
+  if (-not (Confirm-YesNo -Prompt "Create and merge a main-to-dev PR for release $TagName?" -DefaultNo)) {
+    Write-Host 'Sync declined; no PR was created.' -ForegroundColor Yellow
+    return
+  }
+
+  Invoke-Git -Args @('fetch', 'origin', 'main', 'dev')
+  $currentMain = Invoke-Git -Args @('rev-parse', 'origin/main') -CaptureOutput
+  $currentDev = Invoke-Git -Args @('rev-parse', 'origin/dev') -CaptureOutput
+  if ($currentMain -ne $mainCommit -or $currentDev -ne $targetCommit) {
+    throw 'Remote main or dev changed after the conflict check. Sync stopped; review the new branch state.'
+  }
+
+  $prOutput = & gh pr create --base dev --head main --title "Sync main to dev after release $TagName" --body "Sync production release $TagName back to dev." 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    throw "Unable to create main-to-dev PR:`n$($prOutput -join "`n")"
+  }
+  $prUrl = ($prOutput | Select-Object -Last 1).ToString().Trim()
+  if ($prUrl -notmatch '^https?://') {
+    throw "PR creation did not return a URL. Inspect GitHub before retrying:`n$($prOutput -join "`n")"
+  }
+
+  Invoke-Git -Args @('fetch', 'origin', 'main', 'dev')
+  $currentMain = Invoke-Git -Args @('rev-parse', 'origin/main') -CaptureOutput
+  $currentDev = Invoke-Git -Args @('rev-parse', 'origin/dev') -CaptureOutput
+  if ($currentMain -ne $mainCommit -or $currentDev -ne $targetCommit) {
+    throw "Remote main or dev changed after PR creation. Review $prUrl before merging."
+  }
+
+  $mergeOutput = & gh pr merge $prUrl --merge --match-head-commit $mainCommit 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    throw "Unable to merge $prUrl. The PR remains available for review:`n$($mergeOutput -join "`n")"
+  }
+  $prState = & gh pr view $prUrl --json state --jq '.state' 2>&1
+  if ($LASTEXITCODE -ne 0 -or ($prState -join '').Trim() -ne 'MERGED') {
+    throw "Unable to confirm that $prUrl was merged. Check the PR before retrying:`n$($prState -join "`n")"
+  }
+  Write-Host "Main-to-dev sync merged: $prUrl" -ForegroundColor Green
+}
+
 $scriptDir = Split-Path -Parent $PSCommandPath
 Push-Location $scriptDir
 try {
@@ -218,7 +324,7 @@ try {
   Invoke-BuildScript -RootPath $repoRoot -WhatIfMode:$WhatIfMode
 
   $releaseDir = Join-Path $repoRoot "release"
-  if (-not (Test-Path -LiteralPath $releaseDir)) {
+  if (-not $WhatIfMode -and -not (Test-Path -LiteralPath $releaseDir)) {
     New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
   }
   $diffFileName = "rel-$timestamp.txt"
@@ -336,6 +442,12 @@ Instructions:
 
   Write-Host ""
   Write-Host "Release workflow complete. Tag: $tagName" -ForegroundColor Green
+  if ($WhatIfMode) {
+    Write-Host '[WhatIf] Would check main-to-dev sync conflicts and request approval.' -ForegroundColor Yellow
+  }
+  else {
+    Sync-ReleaseToDev -TagName $tagName -LocalOnly:$NoPush
+  }
 }
 finally {
   Pop-Location
