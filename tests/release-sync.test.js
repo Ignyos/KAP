@@ -1,0 +1,157 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const releaseScript = path.resolve(__dirname, '..', 'release.ps1');
+
+function run(command, args, cwd) {
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8' });
+  assert.equal(result.status, 0, `${command}: ${result.stderr || result.stdout}`);
+  return result.stdout.trim();
+}
+
+function createRepo(t, conflict = false, includeReleaseScript = false) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kap-release-sync-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const repo = path.join(dir, 'repo');
+  const remote = path.join(dir, 'remote.git');
+  fs.mkdirSync(repo);
+  run('git', ['init', '--bare', remote], dir);
+  run('git', ['init', '-b', 'main'], repo);
+  run('git', ['config', 'user.name', 'Release Test'], repo);
+  run('git', ['config', 'user.email', 'release-test@example.invalid'], repo);
+  if (includeReleaseScript) {
+    fs.mkdirSync(path.join(repo, 'docs'));
+    fs.writeFileSync(path.join(repo, 'docs', 'index.html'), '<script src="main.js"></script>\n');
+    fs.writeFileSync(path.join(repo, 'RELEASE_NOTES.md'), 'Release notes\n');
+    fs.writeFileSync(path.join(repo, 'RELEASE_NOTES_STYLE.md'), 'Style\n');
+    fs.copyFileSync(releaseScript, path.join(repo, 'release.ps1'));
+    fs.copyFileSync(path.join(__dirname, '..', 'build.ps1'), path.join(repo, 'build.ps1'));
+  }
+  fs.writeFileSync(path.join(repo, 'shared.txt'), 'base\n');
+  run('git', ['add', '.'], repo);
+  run('git', ['commit', '-m', 'base'], repo);
+  run('git', ['switch', '-c', 'dev'], repo);
+  fs.writeFileSync(path.join(repo, conflict ? 'shared.txt' : 'dev.txt'), 'dev\n');
+  run('git', ['add', '.'], repo);
+  run('git', ['commit', '-m', 'dev change'], repo);
+  run('git', ['switch', 'main'], repo);
+  fs.writeFileSync(path.join(repo, conflict ? 'shared.txt' : 'release.txt'), 'release\n');
+  run('git', ['add', '.'], repo);
+  run('git', ['commit', '-m', 'release'], repo);
+  run('git', ['remote', 'add', 'origin', remote], repo);
+  run('git', ['push', 'origin', 'main', 'dev'], repo);
+  return { repo, log: path.join(dir, 'gh.log') };
+}
+
+function sync({ repo, log }, { local = false, approve = true } = {}) {
+  const quote = value => `'${value.replace(/'/g, "''")}'`;
+  const script = `
+$ErrorActionPreference = 'Stop'
+$WhatIfMode = $false
+$tokens = $null
+$parseErrors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(${quote(releaseScript)}, [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count) { throw $parseErrors[0] }
+foreach ($name in @('Invoke-Git', 'Confirm-YesNo', 'Sync-ReleaseToDev')) {
+  $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+  Invoke-Expression $definition.Extent.Text
+}
+function Read-Host { param($Prompt) Write-Host "APPROVAL_REQUESTED: $Prompt"; return ${quote(approve ? 'y' : 'n')} }
+function gh {
+  Add-Content -LiteralPath ${quote(log)} -Value ($args -join ' ')
+  $global:LASTEXITCODE = 0
+  if ($args[1] -eq 'create') { return 'https://example.invalid/pr/1' }
+  if ($args[1] -eq 'view') { return 'MERGED' }
+}
+Sync-ReleaseToDev -TagName 'test-release' -LocalOnly:$${local ? 'true' : 'false'}
+`;
+  return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    cwd: repo,
+    encoding: 'utf8'
+  });
+}
+
+test('approved NoPush sync merges locally and returns to main without invoking GitHub', t => {
+  const fixture = createRepo(t);
+  const result = sync(fixture, { local: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(run('git', ['branch', '--show-current'], fixture.repo), 'main');
+  run('git', ['merge-base', '--is-ancestor', 'main', 'dev'], fixture.repo);
+  assert.equal(fs.existsSync(fixture.log), false);
+  assert.notEqual(run('git', ['rev-parse', 'dev'], fixture.repo), run('git', ['rev-parse', 'origin/dev'], fixture.repo));
+});
+
+test('conflicts stop before approval and leave branches unchanged', t => {
+  const fixture = createRepo(t, true);
+  const before = run('git', ['rev-parse', 'dev'], fixture.repo);
+  const result = sync(fixture, { local: true });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /conflicts/i);
+  assert.doesNotMatch(result.stdout, /APPROVAL_REQUESTED/);
+  assert.equal(run('git', ['rev-parse', 'dev'], fixture.repo), before);
+  assert.equal(fs.existsSync(fixture.log), false);
+});
+
+test('declining a clean remote sync creates no PR', t => {
+  const fixture = createRepo(t);
+  const result = sync(fixture, { approve: false });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /APPROVAL_REQUESTED/);
+  assert.equal(fs.existsSync(fixture.log), false);
+});
+
+test('approved remote sync creates and merges a PR with the checked main commit', t => {
+  const fixture = createRepo(t);
+  const main = run('git', ['rev-parse', 'main'], fixture.repo);
+  const result = sync(fixture);
+  assert.equal(result.status, 0, result.stderr);
+  const calls = fs.readFileSync(fixture.log, 'utf8');
+  assert.match(calls, /pr create --base dev --head main/);
+  assert.match(calls, new RegExp(`pr merge https://example\\.invalid/pr/1 --merge --match-head-commit ${main}`));
+  assert.match(calls, /pr view https:\/\/example\.invalid\/pr\/1/);
+});
+
+test('release -NoPush creates the release locally before syncing local dev', t => {
+  const fixture = createRepo(t, false, true);
+  const remoteMain = run('git', ['rev-parse', 'origin/main'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) }
+function Read-Host { param($Prompt) if ($Prompt -match 'Merge main into local dev') { return 'y' }; return '' }
+& .\\release.ps1 -NoPush
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    cwd: fixture.repo,
+    encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.notEqual(run('git', ['rev-parse', 'main'], fixture.repo), remoteMain);
+  assert.equal(run('git', ['rev-parse', 'origin/main'], fixture.repo), remoteMain);
+  run('git', ['merge-base', '--is-ancestor', 'main', 'dev'], fixture.repo);
+  assert.equal(run('git', ['branch', '--show-current'], fixture.repo), 'main');
+  assert.ok(run('git', ['tag', '--list'], fixture.repo));
+});
+
+test('release WhatIf previews the sync without changing the repository', t => {
+  const fixture = createRepo(t, false, true);
+  const main = run('git', ['rev-parse', 'main'], fixture.repo);
+  const dev = run('git', ['rev-parse', 'dev'], fixture.repo);
+  const command = `
+function Read-Host { param($Prompt) return '' }
+& .\\release.ps1 -WhatIfMode
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    cwd: fixture.repo,
+    encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Would check main-to-dev sync conflicts/);
+  assert.equal(run('git', ['rev-parse', 'main'], fixture.repo), main);
+  assert.equal(run('git', ['rev-parse', 'dev'], fixture.repo), dev);
+  assert.equal(run('git', ['status', '--porcelain'], fixture.repo), '');
+  assert.equal(run('git', ['tag', '--list'], fixture.repo), '');
+  assert.equal(fs.existsSync(path.join(fixture.repo, 'release')), false);
+});
