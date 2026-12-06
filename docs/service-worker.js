@@ -1,4 +1,4 @@
-var CACHE_NAME = 'kap-app-v2026-12-06-19-36';
+var CACHE_NAME = 'kap-app-v2026-12-06-19-36-whats-new';
 var APP_SHELL = [
   './',
   './index.html',
@@ -25,7 +25,8 @@ var APP_SHELL = [
   './features/templates/templates-service.js',
   './features/templates/templates-page.js',
   './features/settings/settings-page.js',
-  './features/main/main-page.js'
+  './features/main/main-page.js',
+  './features/whats-new/whats-new.js'
 ];
 
 self.addEventListener('install', function (event) {
@@ -60,6 +61,11 @@ self.addEventListener('fetch', function (event) {
 
   var requestUrl = new URL(event.request.url);
   if (requestUrl.origin !== self.location.origin) {
+    return;
+  }
+
+  if (requestUrl.pathname === new URL('./whats-new.json', self.location.href).pathname) {
+    event.respondWith(fetch(event.request));
     return;
   }
 

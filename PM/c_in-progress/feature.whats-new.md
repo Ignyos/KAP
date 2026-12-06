@@ -1,10 +1,10 @@
 # What's New Requirements
 
-Working branch: Pending assignment
+Working branch: feature/whats-new
 Production deployment date: Pending deployment
 
 ## Status
-Future feature; not yet implemented.
+Implementation in progress.
 
 ## Purpose
 Alert returning users to deliberately written announcements about new features when they open the updated app. Routine updates without announcements do not trigger a notice.
@@ -51,12 +51,30 @@ Alert returning users to deliberately written announcements about new features w
 ## Open Questions
 - What colors and animation behavior should be defined for future notice types?
 
+## Current Implementation
+- Database version 12 creates a metadata record that distinguishes new and
+  returning visitors and stores the dismissed-notice watermark. This metadata
+  is excluded from backup exports.
+- The empty `docs/whats-new.json` file accepts `new-feature` records with
+  unique UTC timestamp IDs in `YYYYMMDDHHmmss` form and plain-text messages.
+  Unsupported types and invalid records are rejected.
+- The banner uses the blue theme, scrolls overflowing text after three seconds,
+  and provides overflow navigation when reduced motion is requested.
+- The notice file is fetched from the network on app opening; offline notice
+  support and a retention policy are not implemented.
+
 ## Work and Validation Notes
+- On 2026-12-06, 24 notice, item, import, unit-selection, and release-sync
+  tests passed. Browser checks on an isolated local origin covered a fresh
+  database, a version 11 upgrade preserving an item, dismissal, sticky layout,
+  delayed scrolling, and reduced-motion overflow navigation.
+- These checks do not replace the production backup, restore, full migration
+  smoke tests, or rollback validation required by the deployment gate.
 - Commit preparation on 2026-12-05 found only this task's relocation from
   In progress to In review; no application implementation changes are candidates.
-- No What's New implementation files or announcement references were found in
-  the inspected application files. Implementation or successful promotion has
-  not been verified.
+- At that time, no What's New implementation files or announcement references
+  were found in the inspected application files.
 - `git diff --check` passed. No feature tests were run for this documentation-only change.
-- Confirm the intended task status and resolve the open requirements before
-  treating this feature as implemented or ready for production.
+- Production deployment remains pending. Complete the database deployment gate,
+  including backup, restore, migration smoke tests, and rollback validation,
+  before release.

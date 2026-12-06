@@ -10,7 +10,8 @@
     RECIPE_TAG_MAP: 'recipeTagMap',
     UNIT_OF_MEASURES: 'unitOfMeasures',
     ITEM_PRICE_HISTORY: 'itemPriceHistory',
-    SYNC_TOMBSTONES: 'syncTombstones'
+    SYNC_TOMBSTONES: 'syncTombstones',
+    METADATA: 'metadata'
   };
 
   var INDEX_NAMES = {
@@ -127,6 +128,11 @@
     var syncTombstonesStore = ensureStore(db, transaction, STORE_NAMES.SYNC_TOMBSTONES, { keyPath: 'id' });
     ensureIndex(syncTombstonesStore, INDEX_NAMES.SYNC_TOMBSTONES_BY_STORE, 'storeName', { unique: false });
     ensureIndex(syncTombstonesStore, INDEX_NAMES.SYNC_TOMBSTONES_BY_RECORD_KEY, ['storeName', 'recordId'], { unique: true });
+
+    var metadataStore = ensureStore(db, transaction, STORE_NAMES.METADATA, { keyPath: 'id' });
+    if (oldVersion < 12) {
+      metadataStore.put({ id: 'whats-new', isNewVisitor: oldVersion === 0, lastDismissedId: null });
+    }
 
     if (oldVersion < 6) {
       var existingTagsByName = {};
