@@ -15,14 +15,26 @@ Alert returning users to deliberately written announcements about new features w
 - Correcting an existing notice without changing its ID does not show it again to users who dismissed it. A new announcement gets a new ID.
 - A first-time visitor sees no notices. All currently available notices are automatically marked dismissed. A visitor whose browser data has been cleared is treated as new.
 - A returning visitor sees only the most recent pending notice. Older pending notices are automatically marked dismissed.
-- A displayed notice appears in a pop-up and is dismissed by an easy-to-find close button, potentially an X in the upper-right corner.
+- Notices use a consistent, single-line in-layout banner rather than a blocking pop-up. Its close button is fixed on the right; closing it dismisses that specific notice from future display.
+- The banner is sticky below the header and stays visible until closed. If its text overflows, wait three seconds and then start a repeating horizontal scroll. Other design considerations remain open.
+- Honor reduced-motion settings by showing only the text that fits without animation. When text overflows, icons help users navigate it.
+- The notice type defines its color and animation behavior. For example, `new-feature` could use a green border and begin with `New -- ` followed by the message.
+- The message is the text that scrolls; notices do not have a title field.
+- The system supports different message types; the first is a new-feature message.
+- Clicking the banner itself does nothing. Only its close button closes it; other actions can be revisited if a need arises.
+- Messages are plain text.
+- The JSON is an array of objects with `id`, `type`, and `message`. The first type is `new-feature`.
+- Notice records are not attached to application versions. Returning users may see the most recent pending notice even after missing multiple updates.
+- The initial announcement file is empty.
+- Use a new IndexedDB metadata store for notice initialization state and the last dismissed notice ID.
 - Announcements are shown when opening the updated app, not merely when an update becomes available during an existing session.
 - Dismissal history is local to each browser instance; different browsers and devices have independent histories.
+- Coordinating notice display and dismissal across simultaneous tabs is out of scope.
+- Do not show the user an error when notice data cannot be loaded or is invalid, or when dismissal state cannot be saved. Retry on the next app opening.
 
 ## Proposed Data and Persistence
-- Use a unique UTC timestamp in `YYYYMMDDHHmmss` form as each notice ID. No more than one notice is added in the same second; notices are published in ID order.
-- An initial JSON shape is an array of objects with `id`, `type`, `style`, and `message`. The exact shape remains to be finalized. If styling is specified, use predefined allowed classes; retain `type` only if it affects presentation or behavior.
-- Keep dismissal state in a settings or metadata store in IndexedDB as a single record holding the most recent dismissed notice ID. Notice content remains in JSON.
+- Use a unique UTC timestamp in `YYYYMMDDHHmmss` form as each notice ID. No more than one notice is added in the same second; notices are published in ID order. Only the notice with the most recent timestamp is displayed.
+- Keep notice content in JSON and dismissal state in IndexedDB.
 - Treat the stored ID as a watermark: IDs at or below it are dismissed. Adding or restoring an older notice after the watermark has passed it will not show it again.
 - When several notices are pending for a returning visitor, advance the watermark through the older notices before displaying the newest; advance it through the newest when the user closes it.
 - For a new visitor, advance the watermark through the newest available notice without displaying notices. Preserve new-visitor status if the notice file cannot initially be loaded, so this initialization can happen later.
@@ -30,16 +42,14 @@ Alert returning users to deliberately written announcements about new features w
 
 ## Implementation Considerations
 - Creating an IndexedDB store requires a database version upgrade. The upgrade must distinguish existing databases from newly created ones and preserve that distinction until notice initialization succeeds.
-- Include the JSON in the app's offline and release caching strategy. A versioned URL is a possible cache-busting technique, but freshness alone is insufficient: announcements must correspond to the app version running, including during service-worker transitions.
 - Follow the [DB Change Deployment Gate Checklist](../../requirements/db-change-deployment-gate-checklist.md) for the database change.
 
+## Out of Scope for Now
+- Notice retention policy and offline behavior. If a retention policy is needed
+  to avoid errors, plan for it separately.
+
 ## Open Questions
-- What are the final JSON fields, allowed notice styles, and pop-up presentation?
-- How should unavailable or invalid notice data and storage failures be surfaced and retried?
-- How should simultaneous tabs coordinate displaying and dismissing notices?
-- How should the initialization state and watermark be represented in the existing settings or a new metadata store?
-- Is the In review folder placement intentional? The document still describes
-  an unimplemented feature and has no assigned working branch.
+- What colors and animation behavior should be defined for each notice type?
 
 ## Work and Validation Notes
 - Commit preparation on 2026-12-05 found only this task's relocation from
