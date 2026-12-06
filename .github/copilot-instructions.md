@@ -15,6 +15,7 @@ Use these rules for work in this repository.
 - Preserve existing structure and wording unless a change is requested.
 - When summarizing work, distinguish confirmed facts from open questions.
 - During development, treat `docs/` as the source of truth.
+- Always suggest a commit message after making changes to the repository.
 
 ## Documentation Expectations
 

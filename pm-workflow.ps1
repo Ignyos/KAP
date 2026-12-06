@@ -251,8 +251,47 @@ function Invoke-PMPromotion {
   Invoke-PMGit @('push', 'origin', 'dev') | Out-Host
 }
 
+function Start-PMWorkingBranch {
+  param([string]$RootPath, [object]$Task, [string]$TaskPath)
+  if ($Task.Branch -ne 'Pending assignment') {
+    Write-Host "This task already references '$($Task.Branch)'; no branch was created or switched."
+    return
+  }
+  $fingerprint = Get-PMChangeFingerprint
+  if (-not (Confirm-PMAction 'Create and switch to a new working branch for this task? Current changes will remain uncommitted')) {
+    Write-Host 'Branch creation declined; no working branch was assigned.'
+    return
+  }
+  $suggested = $Task.Name -replace '^([^.]+)\.', '$1/'
+  $branch = (Read-Host "New branch name (Enter for $suggested)").Trim()
+  if (-not $branch) { $branch = $suggested }
+  & git check-ref-format --branch $branch 2>&1 | Out-Null
+  if ($LASTEXITCODE -ne 0 -or $branch -in @('dev', 'main')) {
+    throw "Invalid working branch name: $branch. No branch was created."
+  }
+  $tasks = @(Get-PMTasks -RootPath $RootPath -Statuses @(Get-PMStatuses -RootPath $RootPath))
+  if (@($tasks | Where-Object { $_.Branch -eq $branch }).Count) {
+    throw "Branch '$branch' is already assigned to a task. No branch was created."
+  }
+  if (-not (Confirm-PMAction "Create and switch to '$branch' from dev and assign it to '$($Task.Name)'?")) {
+    Write-Host 'Branch creation declined; no working branch was assigned.'
+    return
+  }
+  if ((Get-PMContext).Branch -ne 'dev' -or (Get-PMChangeFingerprint) -ne $fingerprint) {
+    throw 'Repository state changed during branch approval; branch creation stopped.'
+  }
+  Invoke-PMGit @('switch', '-c', $branch) | Out-Host
+  $content = Get-Content -LiteralPath $TaskPath -Raw
+  $content = [regex]::Replace($content, '(?m)^Working branch: Pending assignment(?=\r?$)', {
+    param($match)
+    "Working branch: $branch"
+  })
+  [IO.File]::WriteAllText($TaskPath, $content, [Text.UTF8Encoding]::new($false))
+  Write-Host "Assigned '$branch' to the task. Changes are not committed or pushed."
+}
+
 function Move-PMTask {
-  param([string]$RootPath, [object]$Task, [object]$Destination)
+  param([string]$RootPath, [object]$Task, [object]$Destination, [switch]$OfferWorkingBranch)
   if ($Task.Status -eq $Destination.Folder) {
     Write-Host 'The task is already in that status.'
     return
@@ -311,6 +350,9 @@ function Move-PMTask {
   }
   Move-Item -LiteralPath $Task.Path -Destination $target
   Write-Host "Moved task to $target. Changes are not committed or pushed."
+  if ($OfferWorkingBranch -and $Destination.Folder -eq 'c_in-progress') {
+    Start-PMWorkingBranch -RootPath $RootPath -Task $Task -TaskPath $target
+  }
 }
 
 function Invoke-PMWorkflow {
@@ -380,11 +422,34 @@ function Invoke-PMWorkflow {
     }
     if ($context.Branch -eq 'main') { $actions += 'Release' }
     $actions += 'Clean'
+    $actions += 'Start a task (move to In progress and set up a working branch)'
+    if ($needsCommit) { $actions += 'Review and commit changes with AI assistance' }
+    if (-not $context.Status.Count -and $context.Branch -notin @('', 'dev', 'main')) {
+      $actions += 'Promote working branch to dev for testing'
+    }
     $choice = if ($suggestedAction) { [array]::IndexOf($actions, $suggestedAction) }
     else { Select-PMOption -Prompt 'Choose an action' -Options $actions }
     if ($choice -lt 0) { return }
-    if ($choice -le 1) {
-      if ($choice -eq 0 -or $null -eq $task) {
+    $action = $actions[$choice]
+    if ($action -eq 'Review and commit changes with AI assistance') {
+      if ($null -eq $task) { $task = Select-PMTask -Tasks $tasks }
+      if ($null -eq $task) { return }
+      if (-not (Invoke-PMCommit -RootPath $RootPath -Task $task -Branch $context.Branch)) { return }
+      continue
+    }
+    if ($action -eq 'Promote working branch to dev for testing') {
+      if ($null -eq $task) { $task = Select-PMTask -Tasks $tasks }
+      if ($null -eq $task) { return }
+      Invoke-PMPromotion -RootPath $RootPath -Task $task -Branch $context.Branch -Statuses $statuses
+      return
+    }
+    $startingTask = $action -eq 'Start a task (move to In progress and set up a working branch)'
+    if ($startingTask -and ($context.Branch -ne 'dev' -or $context.Status.Count)) {
+      Write-Warning 'Start a task from a clean dev working tree. Review existing changes and switch to dev first; no changes were made.'
+      continue
+    }
+    if ($choice -le 1 -or $startingTask) {
+      if ($choice -eq 0 -or $startingTask -or $null -eq $task) {
         $selection = Select-PMOption -Prompt 'Choose a task' -Options @($tasks | ForEach-Object { "$($_.Name) [$($_.Status)]" })
         if ($selection -lt 0) { continue }
         $task = $tasks[$selection]
@@ -392,14 +457,35 @@ function Invoke-PMWorkflow {
         Write-Host "Task: $($task.Name) [$($task.Status)], branch: $($task.Branch), deployment: $($task.DeploymentDate)"
       }
       if ($choice -eq 0) { continue }
-      $destination = Select-PMOption -Prompt 'Choose destination status' -Options @($statuses | ForEach-Object { "$($_.Folder): $($_.Description)" })
+      if ($startingTask) {
+        $beforeStart = Get-PMContext
+        if ($beforeStart.Branch -ne 'dev' -or $beforeStart.Status.Count) {
+          Write-Warning 'Repository state changed; starting a task requires a clean dev working tree.'
+          continue
+        }
+      }
+      if ($startingTask -and $task.Status -eq 'c_in-progress') {
+        Start-PMWorkingBranch -RootPath $RootPath -Task $task -TaskPath $task.Path
+        $selectedPath = $null
+        continue
+      }
+      $destination = if ($startingTask) {
+        [array]::IndexOf(@($statuses.Folder), 'c_in-progress')
+      } else {
+        Select-PMOption -Prompt 'Choose destination status' -Options @($statuses | ForEach-Object { "$($_.Folder): $($_.Description)" })
+      }
       if ($destination -ge 0) {
-        Move-PMTask -RootPath $RootPath -Task $task -Destination $statuses[$destination]
+        $beforeMove = Get-PMContext
+        $offerBranch = $beforeMove.Branch -eq 'dev' -and -not $beforeMove.Status.Count
+        Move-PMTask -RootPath $RootPath -Task $task -Destination $statuses[$destination] -OfferWorkingBranch:$offerBranch
+        if ($beforeMove.Branch -eq 'dev' -and $beforeMove.Status.Count -and
+            $statuses[$destination].Folder -eq 'c_in-progress' -and -not (Test-Path -LiteralPath $task.Path)) {
+          Write-Warning 'No branch was created: the working tree already had changes before the move. Review them before creating a working branch.'
+        }
         $selectedPath = $null
       }
       continue
     }
-    $action = $actions[$choice]
     $prompt = if ($action -eq 'Clean') {
       "Run Clean? This deletes ALL contents of $(Join-Path $RootPath 'docs'), including application source files."
     }

@@ -33,7 +33,12 @@ that dovetails with the existing development and production release scripts.
   selection. Do not automatically match tasks or display that warning on dev or main.
 - Allow any status move after confirmation; moving to Done requires a confirmed
   successful production deployment date.
-- Status moves edit files only and preserve relative inline Markdown links.
+- Status moves preserve relative inline Markdown links and do not commit, push,
+  merge, or switch branches without separate confirmation.
+- When a task without an assigned branch is moved to In progress from a clean
+  dev working tree, offer to create and switch to a new working branch and
+  update the task's branch reference, with separate confirmation. Do not
+  create a branch when the working tree was already dirty.
 - Exit after an invoked clean/publish/release workflow returns; failures stop with an error.
 
 ## Suggested Action Entry Flow
@@ -44,6 +49,11 @@ that dovetails with the existing development and production release scripts.
 - Label Other as task management and other actions, including changing task
   status; list the available statuses in the Change task status menu label.
 - Other opens the full menu.
+- The menu offers guided actions to start a task, change status, review and
+  commit changes, and promote, publish, or release when applicable.
+- Start a task requires clean dev, selects a task, and offers a confirmed move
+  to In progress and working-branch creation. It can offer branch creation for
+  an unassigned task already In progress; it does not replace assigned branches.
 - No exits without taking action.
 - On a clean working branch, suggest promotion to dev for testing.
 - On a dirty working branch or dirty dev, suggest AI-assisted review and committing
@@ -109,6 +119,10 @@ that dovetails with the existing development and production release scripts.
 - Dev-to-main promotion remains manual.
 - The follow-up branch extends the existing AI-assisted commit flow to dirty dev;
   the task stays In review during continued real-world validation.
+- Moving an unassigned task to In progress from clean dev offers separately
+  confirmed working-branch creation and assignment.
+- Other includes guided start-task, review/commit, and promotion choices in
+  addition to the existing status, publish, release, and clean actions.
 
 ## Validation Performed
 - On 2026-12-05, the dirty-dev follow-up passed all 28 tests with

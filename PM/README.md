@@ -46,9 +46,16 @@ available for direct execution.
 The entry prompt shows only the branch and a clean/dirty summary, then suggests
 an action in an orange-and-black header. Each choice explains its effect:
 Yes proceeds to the suggested workflow, No exits, and Other opens task management
-and other actions, including Change task status. Enter alone does not approve an
-action. On dev and main, no automatic task match is expected or warned about;
-select a task explicitly when using task-management actions.
+and other actions. The menu includes starting a task, changing its status,
+reviewing and committing changes when available, and branch-appropriate
+promotion, publish, and release actions. Enter alone does not approve an action.
+On dev and main, no automatic task match is expected or warned about; select a
+task explicitly when using task-management actions.
+
+Start a task requires a clean working tree on `dev`. It lets the user select a
+task, confirm moving it to In progress if needed, and optionally create and assign
+a working branch. It also offers branch creation for an unassigned task already
+In progress. An assigned branch is left unchanged.
 
 On a dirty working branch or dirty dev, the suggested flow copies an AI preparation prompt
 to the clipboard. AI is asked to update only the correlated or selected task
@@ -71,8 +78,14 @@ declined status update does not undo the PR merge. Diverged local dev stops the
 workflow rather than resetting it.
 
 Status moves require confirmation, update relative inline Markdown links to the
-task, and do not commit, push, or merge. Moving to Done requires the date of
-successful production deployment. The script does not verify deployment itself.
+task, and do not commit, push, or merge. When a task with no assigned branch is
+moved to In progress from a clean `dev` working tree, the workflow offers to
+create a working branch from `dev`, switch to it, and record its name in the
+task. Branch creation requires separate confirmation; the move and branch
+assignment remain uncommitted. If the working tree was already dirty, no branch
+is created and the user is prompted to review the existing changes first.
+Moving to Done requires the date of successful production deployment. The
+script does not verify deployment itself.
 
 On `dev`, the menu offers both existing Dev Publish modes; on `main`, it offers
 Release. Clean is available on every branch and requires explicit confirmation
