@@ -18,7 +18,7 @@ Alert returning users to deliberately written announcements about new features w
 - Notices use a consistent, single-line in-layout banner rather than a blocking pop-up. Its close button is fixed on the right; closing it dismisses that specific notice from future display.
 - The banner is sticky below the header and stays visible until closed. If its text overflows, wait three seconds and then start a repeating horizontal scroll. Other design considerations remain open.
 - Honor reduced-motion settings by showing only the text that fits without animation. When text overflows, icons help users navigate it.
-- The notice type defines its color and animation behavior. For example, `new-feature` could use a green border and begin with `New -- ` followed by the message.
+- The notice type defines its color and animation behavior. `new-feature` uses a blue color theme and the three-second delay and overflow scrolling described above. Its text could begin with `New -- ` followed by the message.
 - The message is the text that scrolls; notices do not have a title field.
 - The system supports different message types; the first is a new-feature message.
 - Clicking the banner itself does nothing. Only its close button closes it; other actions can be revisited if a need arises.
@@ -49,7 +49,7 @@ Alert returning users to deliberately written announcements about new features w
   to avoid errors, plan for it separately.
 
 ## Open Questions
-- What colors and animation behavior should be defined for each notice type?
+- What colors and animation behavior should be defined for future notice types?
 
 ## Work and Validation Notes
 - Commit preparation on 2026-12-05 found only this task's relocation from
