@@ -1,14 +1,1 @@
-[
-  {
-    "id": "20261208235233",
-    "type": "new-feature",
-    "title": "NEW FEATURE!",
-    "message": "Test notice: This banner previews how new feature announcements appear, including scrolling when the message is too long to fit. However, if the message is short enough, no scrolling will occur."
-  },
-  {
-    "id": "20261208235236",
-    "type": "new-feature",
-    "title": "NEW FEATURE!",
-    "message": "This banner previews how new feature announcements appear, including scrolling when the message is too long to fit. However, if the message is short enough, no scrolling will occur."
-  }
-]
+[]

@@ -70,7 +70,8 @@ on clean dev or promotion on a clean working branch, with separate approval.
 Main retains its existing release preparation flow.
 
 On a clean working branch, the suggestion promotes to dev through GitHub CLI:
-fetch origin/dev, check conflicts, then request separate approval before pushing
+fetch origin/dev, optionally create and commit a reviewed notice on the working
+branch, check conflicts, then request separate approval before pushing
 the branch and creating/merging a PR. After a confirmed merge, local dev is
 fast-forwarded to origin/dev. The script then offers moving the task to In review,
 followed by separate approval to commit and push the status update. A failure or
@@ -93,6 +94,16 @@ that it deletes all contents of `docs`, including application source files.
 These actions require confirmation, preserve the invoked script's
 prompts, and exit the PM workflow when finished. Errors stop the workflow.
 Dev-to-main promotion remains manual; Release still runs on main.
+
+The notice step accepts an optional title and message and assigns a UTC timestamp
+ID. It reviews the JSON, warns about invalid or future-dated notices, and compares
+a new ID with notices on the working branch and origin/dev. Warnings require a
+separate decision before promotion continues. The comparison cannot verify IDs
+of removed notices or individual browsers' dismissal history; review previous
+production notices as well. Release separately displays and validates the notice
+file after release notes are prepared and asks for approval before committing.
+If validation reports warnings, a separate decision follows the commit before
+tagging or publishing. Notices are optional; release notes remain separate.
 
 ## DB Change Deployment Gate Checklist
 

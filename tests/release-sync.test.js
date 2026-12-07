@@ -26,10 +26,12 @@ function createRepo(t, conflict = false, includeReleaseScript = false) {
   if (includeReleaseScript) {
     fs.mkdirSync(path.join(repo, 'docs'));
     fs.writeFileSync(path.join(repo, 'docs', 'index.html'), '<script src="main.js"></script>\n');
+    fs.writeFileSync(path.join(repo, 'docs', 'whats-new.json'), '[]\n');
     fs.writeFileSync(path.join(repo, 'RELEASE_NOTES.md'), 'Release notes\n');
     fs.writeFileSync(path.join(repo, 'RELEASE_NOTES_STYLE.md'), 'Style\n');
     fs.copyFileSync(releaseScript, path.join(repo, 'release.ps1'));
     fs.copyFileSync(path.join(__dirname, '..', 'build.ps1'), path.join(repo, 'build.ps1'));
+    fs.copyFileSync(path.join(__dirname, '..', 'whats-new-workflow.ps1'), path.join(repo, 'whats-new-workflow.ps1'));
   }
   fs.writeFileSync(path.join(repo, 'shared.txt'), 'base\n');
   run('git', ['add', '.'], repo);
@@ -120,7 +122,7 @@ test('release -NoPush creates the release locally before syncing local dev', t =
   const remoteMain = run('git', ['rev-parse', 'origin/main'], fixture.repo);
   const command = `
 function Set-Clipboard { param($Value) }
-function Read-Host { param($Prompt) if ($Prompt -match 'Merge main into local dev') { return 'y' }; return '' }
+function Read-Host { param($Prompt) if ($Prompt -match 'Merge main into local dev|Approve this notice file') { return 'y' }; return '' }
 & .\\release.ps1 -NoPush
 `;
   const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
@@ -154,4 +156,72 @@ function Read-Host { param($Prompt) return '' }
   assert.equal(run('git', ['status', '--porcelain'], fixture.repo), '');
   assert.equal(run('git', ['tag', '--list'], fixture.repo), '');
   assert.equal(fs.existsSync(path.join(fixture.repo, 'release')), false);
+});
+
+test('declining notice review stops before committing or tagging', t => {
+  const fixture = createRepo(t, false, true);
+  const head = run('git', ['rev-parse', 'HEAD'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) }
+function Read-Host { param($Prompt) if ($Prompt -match 'Approve this notice file') { return 'n' }; return '' }
+& .\\release.ps1 -NoPush
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    cwd: fixture.repo,
+    encoding: 'utf8'
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /Release cancelled during notice review/);
+  assert.equal(run('git', ['rev-parse', 'HEAD'], fixture.repo), head);
+  assert.equal(run('git', ['tag', '--list'], fixture.repo), '');
+});
+
+test('notice validation warnings allow a release commit before stopping publication', t => {
+  const fixture = createRepo(t, false, true);
+  fs.writeFileSync(path.join(fixture.repo, 'docs', 'whats-new.json'), '{invalid');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'invalid notice'], fixture.repo);
+  const before = run('git', ['rev-parse', 'HEAD'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) }
+function Read-Host { param($Prompt) if ($Prompt -match 'Approve this notice file') { return 'y' }; return '' }
+& .\\release.ps1 -NoPush
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    cwd: fixture.repo,
+    encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Notice JSON cannot be parsed/);
+  assert.match(result.stdout, /Release stopped after the commit/);
+  assert.notEqual(run('git', ['rev-parse', 'HEAD'], fixture.repo), before);
+  assert.equal(run('git', ['tag', '--list'], fixture.repo), '');
+});
+
+test('notice review warns for unsupported types, invalid dates, and duplicate IDs', () => {
+  const helper = path.resolve(__dirname, '..', 'whats-new-workflow.ps1').replace(/'/g, "''");
+  const command = `
+. '${helper}'
+$review = Get-WhatsNewTextReview -Text '[{"id":"20260101000000","type":["new-feature"],"title":"x","message":"y"},{"id":"20260101000000","type":"new-feature","title":"x","message":"y"},{"id":"20260230000000","type":"new-feature","title":"x","message":"y"}]'
+$review.Warnings
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Unsupported notice type/);
+  assert.match(result.stdout, /Duplicate notice ID/);
+  assert.match(result.stdout, /Invalid notice ID/);
+});
+
+test('notice review rejects non-JSON syntax but preserves date-like text', () => {
+  const helper = path.resolve(__dirname, '..', 'whats-new-workflow.ps1').replace(/'/g, "''");
+  const command = `
+. '${helper}'
+$invalid = Get-WhatsNewTextReview -Text '[1,]'
+$valid = Get-WhatsNewTextReview -Text '[{"id":"20260101000000","type":"new-feature","title":"2026-01-01T00:00:00Z","message":"2026-01-01T00:00:00Z"}]'
+$invalid.Warnings
+if ($valid.Warnings.Count) { throw ($valid.Warnings -join '; ') }
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Notice JSON cannot be parsed/);
 });

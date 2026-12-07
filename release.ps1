@@ -6,6 +6,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot 'whats-new-workflow.ps1')
 
 function Invoke-Git {
   param(
@@ -392,6 +393,18 @@ Instructions:
   Write-Host "Paste the prompt into AI, apply RELEASE_NOTES.md updates, then continue." -ForegroundColor Cyan
   Read-Host "Press Enter when release notes are ready"
 
+  $noticeReview = Get-WhatsNewReview -Path (Join-Path $repoRoot 'docs\whats-new.json')
+  Show-WhatsNewReview -Review $noticeReview
+  if ($WhatIfMode) {
+    Write-Host '[WhatIf] Would request approval of the notice file before release.' -ForegroundColor Yellow
+  }
+  elseif (-not (Confirm-YesNo -Prompt 'Approve this notice file for the release commit?' -DefaultNo)) {
+    throw 'Release cancelled during notice review.'
+  }
+  if (-not $WhatIfMode -and (Get-WhatsNewReview -Path (Join-Path $repoRoot 'docs\whats-new.json')).Text -cne $noticeReview.Text) {
+    throw 'Notice file changed during review; release stopped.'
+  }
+
   if ($isTestRun) {
     Write-Host ""
     Write-Host "Test run complete on branch '$branchName'. No commit, tag, or push was performed." -ForegroundColor Yellow
@@ -417,6 +430,18 @@ Instructions:
     $stillDirty = Invoke-Git -Args @("status", "--porcelain") -CaptureOutput
     if (-not [string]::IsNullOrWhiteSpace($stillDirty)) {
       throw "Unable to create a clean release commit. Resolve git issues and rerun."
+    }
+  }
+
+  if ($noticeReview.Warnings.Count -and -not $WhatIfMode) {
+    $releaseHead = Invoke-Git -Args @('rev-parse', 'HEAD') -CaptureOutput
+    if (-not (Confirm-YesNo -Prompt 'Notice validation reported warnings. Continue with release tagging and publishing?' -DefaultNo)) {
+      Write-Warning 'Release stopped after the commit; no tag or push was performed.'
+      return
+    }
+    if ((Invoke-Git -Args @('rev-parse', 'HEAD') -CaptureOutput) -ne $releaseHead -or
+        -not [string]::IsNullOrWhiteSpace((Invoke-Git -Args @('status', '--porcelain') -CaptureOutput))) {
+      throw 'Repository changed during notice warning approval; release stopped.'
     }
   }
 
