@@ -37,6 +37,4 @@ This release expands recipe step editing so each step can include linked ingredi
 ## Documentation
 - Release history is available on GitHub Releases: https://github.com/Ignyos/KAP/releases
 - For feature documentation and usage guides, see `application-structure.md`.
-- For recipe feature planning notes, see `recipe-feature-definition.md`.
-- Step editor requirements: `requirements/recipe-step-editor-requirements.md`.
-- Prepare mode requirements draft: `requirements/prepare-recipe-mode-requirements.md`.
+- Prepare mode planning: [Prepare Recipe Mode](PM/a_backlog/feature.prepare-recipe-mode.md).

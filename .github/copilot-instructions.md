@@ -14,7 +14,7 @@ Use these rules for work in this repository.
 - Make minimal, focused changes.
 - Preserve existing structure and wording unless a change is requested.
 - When summarizing work, distinguish confirmed facts from open questions.
-- During development, treat `docs/` as the source of truth.
+- Treat `docs/` as the source of truth for the application implementation and `PM/` as the source of truth for planning and requirements.
 - Always suggest a commit message after making changes to the repository.
 
 ## Documentation Expectations

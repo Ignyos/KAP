@@ -43,8 +43,8 @@ Capture the initial scope for improving non-recipe list items. Details remain op
 ## Out of Scope for Now
 - Additional currency functionality.
 - Displaying an estimated price in the item editor.
-- Price calculations and estimated totals for recipes and grocery lists; see [Price Calculation Requirements](../../requirements/price-calculation-requirements.md).
-- Changes to import merging, including merging price histories; see [Price History Import Merge Requirements](../../requirements/price-history-import-merge-requirements.md).
+- Price calculations and estimated totals for recipes and grocery lists; see [Price Calculation](../a_backlog/feature.price-calculation.md).
+- Changes to import merging, including merging price histories; see [Price History Import Merge](../a_backlog/feature.price-history-import-merge.md).
 
 ## Implementation Approach
 1. Design the pantry and grocery item editors using the recipe quantity and unit controls. Add a separate price section with expandable history and one Save button.

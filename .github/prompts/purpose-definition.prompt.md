@@ -11,7 +11,7 @@ Help define what this application is for.
 - Do not speculate beyond explicitly confirmed details.
 - Ask clarifying questions instead of filling gaps.
 - Focus only on what is necessary for the application to function.
-- Treat `requirements.md` as the source of truth for confirmed requirements.
+- Treat `PM/` as the source of truth for planning and requirements.
 - Keep confirmed facts separate from open questions.
 
 ## Confirmed Baseline
@@ -24,7 +24,7 @@ Help define what this application is for.
 1. Ask up to 5 high-value clarifying questions to define purpose.
 2. After answers are provided, summarize only confirmed facts in 2-4 sentences.
 3. List remaining open questions.
-4. Draft concise requirements-ready text for `requirements.md` using only confirmed facts.
+4. Draft concise requirements-ready text for the relevant PM task using only confirmed facts.
 
 ## Required Question Areas
 

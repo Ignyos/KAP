@@ -42,7 +42,7 @@ Alert returning users to deliberately written announcements about new features w
 
 ## Implementation Considerations
 - Creating an IndexedDB store requires a database version upgrade. The upgrade must distinguish existing databases from newly created ones and preserve that distinction until notice initialization succeeds.
-- Follow the [DB Change Deployment Gate Checklist](../../requirements/db-change-deployment-gate-checklist.md) for the database change.
+- Follow the [DB Change Deployment Gate Checklist](../README.md#db-change-deployment-gate-checklist) for the database change.
 
 ## Out of Scope for Now
 - Notice retention policy and offline behavior. If a retention policy is needed
