@@ -4,6 +4,7 @@ param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'whats-new-workflow.ps1')
 
 function Get-PMContext {
   $branch = & git branch --show-current
@@ -172,6 +173,101 @@ Prepare a commit in the local repository at $RootPath on branch $Branch.
   }
 }
 
+function Invoke-PMNoticePreparation {
+  param([string]$RootPath, [string]$Branch, [string]$Head, [string]$Base)
+
+  $path = Join-Path $RootPath 'docs\whats-new.json'
+  $expectedHead = $Head
+  $review = Get-WhatsNewReview -Path $path
+  Show-WhatsNewReview -Review $review
+  $hasWarnings = $review.Warnings.Count -gt 0
+
+  if (Confirm-PMAction 'Add a new feature notice on this working branch?') {
+    if ($null -eq $review.Notices) {
+      Write-Warning 'The notice file must be a readable JSON array before a notice can be added. Fix it and retry.'
+      return $false
+    }
+    $title = Read-Host 'Notice title'
+    $message = Read-Host 'Notice message'
+    if ([string]::IsNullOrWhiteSpace($title) -or [string]::IsNullOrWhiteSpace($message)) {
+      Write-Warning 'A title and message are required. No notice was added.'
+      return $false
+    }
+
+    $id = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture)
+    $notice = [ordered]@{ id = $id; type = 'new-feature'; title = $title; message = $message }
+    $json = ConvertTo-Json -InputObject $notice -Compress
+    $closingIndex = $review.Text.LastIndexOf(']')
+    $separator = if ($review.Notices.Count) { ',' } else { '' }
+    $proposed = $review.Text.Substring(0, $closingIndex).TrimEnd() + $separator + "`n  " + $json + "`n" + $review.Text.Substring($closingIndex)
+    $proposedReview = Get-WhatsNewTextReview -Text $proposed
+    Write-Host "`nProposed notice:"
+    Write-Host (ConvertTo-Json -InputObject $notice)
+    foreach ($warning in $proposedReview.Warnings) { Write-Warning $warning }
+    $hasWarnings = $hasWarnings -or $proposedReview.Warnings.Count -gt 0
+
+    $baseText = & git show "${Base}:docs/whats-new.json" 2>&1
+    if ($LASTEXITCODE -ne 0) {
+      Write-Warning 'Unable to compare the notice ID with origin/dev; review published notice history manually.'
+      $hasWarnings = $true
+    }
+    else {
+      $baseReview = Get-WhatsNewTextReview -Text ($baseText -join "`n")
+      foreach ($warning in $baseReview.Warnings) { Write-Warning "origin/dev: $warning" }
+      $hasWarnings = $hasWarnings -or $baseReview.Warnings.Count -gt 0
+      if ($null -eq $baseReview.Notices) {
+        Write-Warning 'Unable to compare the notice ID with origin/dev; review published notice history manually.'
+        $hasWarnings = $true
+      }
+      else {
+        $existing = @($review.Notices) + @($baseReview.Notices)
+        foreach ($entry in $existing) {
+          if ($entry -is [System.Collections.IDictionary] -and $entry['id'] -is [string] -and
+              [string]::CompareOrdinal($id, $entry['id']) -le 0) {
+            Write-Warning "The new ID $id is not later than $($entry['id']); it may be suppressed."
+            $hasWarnings = $true
+            break
+          }
+        }
+      }
+    }
+    Write-Host 'Removed notices and browser dismissal histories cannot be checked here; review previously published IDs.'
+    if (-not (Confirm-PMAction 'Write and commit this notice on the working branch?')) {
+      Write-Host 'Notice creation declined; no notice was written.'
+      return $false
+    }
+    $current = Get-PMContext
+    if ($current.Branch -ne $Branch -or $current.Status.Count -or (Invoke-PMGit @('rev-parse', 'HEAD')) -ne $Head) {
+      throw 'Working branch changed during notice approval; notice creation stopped.'
+    }
+    Set-Content -LiteralPath $path -Value $proposed -NoNewline -Encoding utf8
+    $current = Get-PMContext
+    if ($current.Branch -ne $Branch -or $current.Status.Count -ne 1 -or
+        $current.Status[0] -notmatch '^\s*M\s+docs/whats-new\.json$' -or
+        (Invoke-PMGit @('rev-parse', 'HEAD')) -ne $Head) {
+      throw 'Repository changed while preparing the notice; review the working tree before retrying.'
+    }
+    Invoke-PMGit @('add', '--', 'docs/whats-new.json') | Out-Host
+    Invoke-PMGit @('commit', '-m', 'docs: add feature notice',
+      '--trailer', 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>',
+      '--only', '--', 'docs/whats-new.json') | Out-Host
+    $expectedHead = Invoke-PMGit @('rev-parse', 'HEAD')
+    $review = $proposedReview
+  }
+
+  if ($hasWarnings) {
+    if (-not (Confirm-PMAction 'Notice validation reported warnings. Continue promotion anyway?')) {
+      Write-Host 'Promotion stopped; any notice commit remains on the working branch.'
+      return $false
+    }
+  }
+  $current = Get-PMContext
+  if ($current.Branch -ne $Branch -or $current.Status.Count -or (Invoke-PMGit @('rev-parse', 'HEAD')) -ne $expectedHead) {
+    throw 'Working branch changed during notice preparation; promotion stopped.'
+  }
+  return $true
+}
+
 function Invoke-PMPromotion {
   param([string]$RootPath, [object]$Task, [string]$Branch, [object[]]$Statuses)
   $context = Get-PMContext
@@ -187,6 +283,12 @@ function Invoke-PMPromotion {
     return
   }
   if ($LASTEXITCODE -ne 1) { throw 'Unable to compare the working branch with origin/dev.' }
+  if (-not (Invoke-PMNoticePreparation -RootPath $RootPath -Branch $Branch -Head $head -Base $base)) { return }
+  $context = Get-PMContext
+  if ($context.Branch -ne $Branch -or $context.Status.Count) {
+    throw 'Working branch changed during notice preparation; promotion stopped.'
+  }
+  $head = Invoke-PMGit @('rev-parse', 'HEAD')
   $conflicts = & git merge-tree --write-tree $base $head 2>&1
   if ($LASTEXITCODE -ne 0) {
     throw "Promotion conflict check failed. No branch was pushed or PR created:`n$($conflicts -join "`n")"
