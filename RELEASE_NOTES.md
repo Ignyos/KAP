@@ -1,35 +1,27 @@
-# Release v2026-07-03-21-25
+# Release v2026-12-07-20-42
 
 ## Overview
-This release moves the app and deployment workflow to a docs-first model and adds safeguards for the developer preview host. It also adds planning documentation for upcoming Google Drive sync work.
+This release improves item editing and price tracking across pantry, grocery, and recipe workflows, and adds in-app feature announcements.
 
 ## New Features
-- **Developer Preview Banner**: Adds a persistent `Developer Preview: kap-dev.ignyos.com` banner when the app runs on the dev host.
-- **Dev Deployment Workflow**: Adds a GitHub Actions workflow that deploys `docs/` content from the `dev` branch to the dedicated dev Pages repository.
-- **Dev Publish Script**: Adds `dev-publish.ps1` and launch profiles to run build, commit, and optional push from the `dev` branch.
+- **Shared Item Prices**: Adds optional prices and expandable price history to the item editor, with confirmation before changing a price shared across lists.
+- **What's New Banner**: Shows returning visitors the latest pending feature announcement in a dismissible banner.
 
 ## Improvements
-- **Docs-First Source Layout**: Uses `docs/` as the source of truth and removes the legacy `src/` tree.
-- **Build Validation**: Updates `build.ps1` to validate deployment readiness of `docs/` instead of copying files into it.
-- **Cache Refresh Reliability**: Updates asset version query strings and service worker cache name so new deployments load consistently.
+- **Item Editing**: Adds quantity and unit editing for pantry and grocery items, including fractions.
+- **Adding Items**: Uses item search followed by a consistent editor for pantry, grocery, and recipe additions.
+- **Price History Backup**: Includes price history in exports and restores it with replace imports; merge imports warn that price history will be skipped.
+- **Project Management Workflow**: Adds guided task management, review, promotion, and release actions, including a Release candidate status and notice review.
 
 ## Bug Fixes
-- **Dev Host Indexing Guard**: Applies `robots` metadata (`noindex, nofollow, noarchive`) on `kap-dev.ignyos.com` to prevent search indexing of preview content.
-
-## Technical Changes
-- Updated repository instructions and architecture docs to reflect `docs/` as the development source.
-- Added Google Drive sync requirement, blueprint, decision log, and implementation checklist documents.
-- Added a reusable Google Drive sync requirements template set under `template/google-drive-sync/`.
+- **Fractional Quantities**: Preserves fractional quantities when adjusting pantry and grocery items or adding pantry items to a grocery list.
 
 ## Installation
-1. Clone or pull the latest code from the repository.
-2. Open `docs/index.html` in a web browser.
+Open https://kap.ignyos.com in a web browser.
 
 ## Requirements
-- Modern web browser with ES5 JavaScript support.
-- LocalStorage and IndexedDB support for data persistence.
+- A modern browser with JavaScript and IndexedDB support.
 
 ## Documentation
-- Release history is available on GitHub Releases: https://github.com/Ignyos/KAP/releases
-- Architecture and implementation guidance: `application-structure.md` and `VANILLA_JS_APPROACH.md`.
-- Google Drive sync planning docs are under `requirements/` and `template/google-drive-sync/`.
+- Release history: https://github.com/Ignyos/KAP/releases
+- Project management and release workflow: `PM/README.md`.
