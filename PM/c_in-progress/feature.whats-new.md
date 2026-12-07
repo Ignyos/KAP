@@ -55,15 +55,23 @@ Alert returning users to deliberately written announcements about new features w
 - Database version 12 creates a metadata record that distinguishes new and
   returning visitors and stores the dismissed-notice watermark. This metadata
   is excluded from backup exports.
-- The empty `docs/whats-new.json` file accepts `new-feature` records with
+- The `docs/whats-new.json` file accepts `new-feature` records with
   unique UTC timestamp IDs in `YYYYMMDDHHmmss` form and plain-text messages.
-  Unsupported types and invalid records are rejected.
+  Unsupported types and invalid records are rejected. It currently contains a
+  temporary test notice; remove it before production.
 - The banner uses the blue theme, scrolls overflowing text after three seconds,
   and provides overflow navigation when reduced motion is requested.
 - The notice file is fetched from the network on app opening; offline notice
   support and a retention policy are not implemented.
 
 ## Work and Validation Notes
+- On 2026-12-06, the temporary notice text and ID were updated for testing.
+  Its ID, `20261208235233`, is later than the current UTC time at commit
+  preparation. Dismissing it can suppress notices with earlier IDs; review the
+  timestamp and remove the test notice before production.
+- The eight `tests\whats-new.test.js` tests passed, and the notice JSON passed
+  a shape check during this commit preparation. This did not verify the updated
+  notice in a browser.
 - On 2026-12-06, 24 notice, item, import, unit-selection, and release-sync
   tests passed. Browser checks on an isolated local origin covered a fresh
   database, a version 11 upgrade preserving an item, dismissal, sticky layout,
