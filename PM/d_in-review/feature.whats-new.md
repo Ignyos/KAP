@@ -57,8 +57,9 @@ Alert returning users to deliberately written announcements about new features w
   is excluded from backup exports.
 - The `docs/whats-new.json` file accepts `new-feature` records with
   unique UTC timestamp IDs in `YYYYMMDDHHmmss` form and plain-text titles and messages.
-  Unsupported types and invalid records are rejected. It currently contains
-  temporary test notices; remove them before production.
+  Unsupported types and invalid records are rejected. The
+  `feature/whats-new-promotion` working branch removes the temporary test
+  notices; this removal has not yet been promoted or deployed.
 - The banner uses the blue theme, seamlessly repeats overflowing text after
   three seconds, and provides overflow navigation when reduced motion is requested.
 - The notice file is fetched from the network on app opening; offline notice
@@ -68,15 +69,14 @@ Alert returning users to deliberately written announcements about new features w
 - On 2026-12-07, 10 notice tests passed. An isolated browser check verified
   the loop boundary, reduced-motion navigation, and resizing from overflow to
   a fully visible notice.
-- The merge from `dev` retains both temporary test notices with the required
-  titles and their existing IDs. Remove the notices before production.
+- The merge from `dev` retained both temporary test notices with the required
+  titles and their existing IDs. Their removal is pending promotion.
 - Merge validation passed 46 of 47 notice, release-sync, and PM workflow tests.
   One PM workflow test fails because `dev` changed its choice labels without
   updating that test's expected text.
 - On 2026-12-06, the temporary notice text and ID were updated for testing.
   Its ID, `20261208235233`, is later than the current UTC time at commit
-  preparation. Dismissing it can suppress notices with earlier IDs; review the
-  timestamp and remove the test notice before production.
+  preparation. Dismissing it can suppress notices with earlier IDs.
 - The eight `tests\whats-new.test.js` tests passed, and the notice JSON passed
   a shape check during this commit preparation. This did not verify the updated
   notice in a browser.

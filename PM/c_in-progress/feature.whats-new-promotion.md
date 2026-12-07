@@ -18,4 +18,5 @@ Make notice creation part of working-branch promotion and review notices before 
 - Release reviews the notice file after release-note preparation. Validation warnings can be overridden after the release commit and before tagging or publishing.
 - Focused notice, promotion, and release tests passed (19 tests). An earlier run of the related suites passed 49 of 50 tests; the existing PM Workflow choice-label mismatch failed.
 - Published-ID comparisons cannot account for removed notices or individual browser dismissal histories.
+- The two temporary test notices were removed on this working branch.
 - No production release or deployment was performed.
