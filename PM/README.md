@@ -33,7 +33,8 @@ Task documents are organized by status:
 - `b_planned/`: Tasks chosen for implementation with requirements sufficiently defined to begin work. A task moving from Backlog to Planned must have confirmed goals and boundaries, with no blocking open questions.
 - `c_in-progress/`: Tasks currently being implemented or actively worked on.
 - `d_in-review/`: Tasks merged into dev and awaiting approval to merge into production. Work awaiting validation before merging into dev remains In progress.
-- `e_done/`: Tasks merged into production.
+- `e_release-candidate/`: Tasks merged into dev and approved for inclusion in the next production release.
+- `f_done/`: Tasks successfully deployed to production.
 
 ## Interactive Workflow
 
@@ -94,6 +95,18 @@ that it deletes all contents of `docs`, including application source files.
 These actions require confirmation, preserve the invoked script's
 prompts, and exit the PM workflow when finished. Errors stop the workflow.
 Dev-to-main promotion remains manual; Release still runs on main.
+
+Release candidates are a release-notes source, not a code gate: other changes
+already merged into dev may also be deployed. Release lists In review tasks
+and warns that they may be included. Its notes prompt uses candidate task
+documents present on main as the primary source and the release diff for
+verification. Candidate status changes must therefore reach main before Release.
+After a pushed release and the sync step, Release offers to move all candidates
+to Done only after explicit confirmation of successful production deployment
+and entry of its date. The changes remain uncommitted on main; review and
+commit them and propagate them to dev separately. Test-only, WhatIf, and NoPush
+runs do not offer this move. If deployment is not yet confirmed, move tasks
+later using task management.
 
 The notice step accepts an optional title and message and assigns a UTC timestamp
 ID. It reviews the JSON, warns about invalid or future-dated notices, and compares

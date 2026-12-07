@@ -32,6 +32,11 @@ function createRepo(t, conflict = false, includeReleaseScript = false) {
     fs.copyFileSync(releaseScript, path.join(repo, 'release.ps1'));
     fs.copyFileSync(path.join(__dirname, '..', 'build.ps1'), path.join(repo, 'build.ps1'));
     fs.copyFileSync(path.join(__dirname, '..', 'whats-new-workflow.ps1'), path.join(repo, 'whats-new-workflow.ps1'));
+    fs.copyFileSync(path.join(__dirname, '..', 'pm-task-moves.ps1'), path.join(repo, 'pm-task-moves.ps1'));
+    for (const status of ['d_in-review', 'e_release-candidate', 'f_done']) {
+      fs.mkdirSync(path.join(repo, 'PM', status), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'PM', status, '.gitkeep'), '');
+    }
   }
   fs.writeFileSync(path.join(repo, 'shared.txt'), 'base\n');
   run('git', ['add', '.'], repo);
@@ -135,6 +140,118 @@ function Read-Host { param($Prompt) if ($Prompt -match 'Merge main into local de
   run('git', ['merge-base', '--is-ancestor', 'main', 'dev'], fixture.repo);
   assert.equal(run('git', ['branch', '--show-current'], fixture.repo), 'main');
   assert.ok(run('git', ['tag', '--list'], fixture.repo));
+});
+
+test('release uses candidate documents and warns about in-review work without moving tasks on NoPush', t => {
+  const fixture = createRepo(t, false, true);
+  const candidate = path.join(fixture.repo, 'PM', 'e_release-candidate', 'feature.one.md');
+  fs.writeFileSync(candidate, '# One\nProduction deployment date: Pending deployment\n');
+  fs.writeFileSync(path.join(fixture.repo, 'PM', 'd_in-review', 'feature.other.md'), '# Other\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add tasks'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) Set-Content -LiteralPath prompt.txt -Value $Value }
+function Read-Host { param($Prompt) if ($Prompt -match 'Approve this notice file') { return 'y' }; return '' }
+& .\\release.ps1 -NoPush
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: fixture.repo, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /In-review tasks are not marked as release candidates/);
+  assert.match(result.stdout, /feature.other.md/);
+  assert.doesNotMatch(result.stdout, /Has production deployment succeeded/);
+  const prompt = fs.readFileSync(path.join(fixture.repo, 'prompt.txt'), 'utf8');
+  assert.match(prompt, /PM\/e_release-candidate\/feature.one.md/);
+  assert.match(prompt, /primary source/);
+  assert.match(prompt, /release\/rel-.*\.txt/);
+  assert.equal(fs.existsSync(candidate), true);
+});
+
+test('after a pushed release and deployment confirmation, candidates move together with links and one date', t => {
+  const fixture = createRepo(t, false, true);
+  const candidateDir = path.join(fixture.repo, 'PM', 'e_release-candidate');
+  fs.writeFileSync(path.join(candidateDir, 'feature.one.md'), '# One\nProduction deployment date: Pending deployment\n[Two](feature.two.md)\n');
+  fs.writeFileSync(path.join(candidateDir, 'feature.two.md'), '# Two\nProduction deployment date: Pending deployment\n');
+  fs.writeFileSync(path.join(fixture.repo, 'README.md'), '[One](PM/e_release-candidate/feature.one.md)\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add candidates'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) }
+function Read-Host {
+  param($Prompt)
+  if ($Prompt -match 'Approve this notice file|Has production deployment succeeded') { return 'y' }
+  if ($Prompt -match 'Date of successful') { return '2026-01-01' }
+  return ''
+}
+& .\\release.ps1
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: fixture.repo, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  for (const name of ['feature.one.md', 'feature.two.md']) {
+    assert.equal(fs.existsSync(path.join(candidateDir, name)), false);
+    assert.match(fs.readFileSync(path.join(fixture.repo, 'PM', 'f_done', name), 'utf8'), /Production deployment date: 2026-01-01/);
+  }
+  assert.match(fs.readFileSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.one.md'), 'utf8'), /\[Two\]\(feature.two.md\)/);
+  assert.equal(fs.readFileSync(path.join(fixture.repo, 'README.md'), 'utf8'), '[One](PM/f_done/feature.one.md)\n');
+  assert.match(run('git', ['status', '--porcelain'], fixture.repo), /feature.one.md/);
+});
+
+test('declining deployment confirmation leaves candidates in place', t => {
+  const fixture = createRepo(t, false, true);
+  const candidate = path.join(fixture.repo, 'PM', 'e_release-candidate', 'feature.one.md');
+  fs.writeFileSync(candidate, '# One\nProduction deployment date: Pending deployment\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add candidate'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) }
+function Read-Host { param($Prompt) Write-Host $Prompt; if ($Prompt -match 'Approve this notice file') { return 'y' }; return '' }
+& .\\release.ps1
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: fixture.repo, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Has production deployment succeeded/);
+  assert.equal(fs.existsSync(candidate), true);
+  assert.equal(fs.existsSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.one.md')), false);
+});
+
+test('a candidate changed during release notes stops before committing', t => {
+  const fixture = createRepo(t, false, true);
+  const candidate = path.join(fixture.repo, 'PM', 'e_release-candidate', 'feature.one.md');
+  fs.writeFileSync(candidate, '# One\nProduction deployment date: Pending deployment\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add candidate'], fixture.repo);
+  const before = run('git', ['rev-parse', 'HEAD'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) }
+function Read-Host {
+  param($Prompt)
+  if ($Prompt -match 'release notes are ready') { Add-Content -LiteralPath 'PM\\e_release-candidate\\feature.one.md' -Value 'changed' }
+  return ''
+}
+& .\\release.ps1 -NoPush
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: fixture.repo, encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /Release candidate tasks changed during release-note preparation/);
+  assert.equal(run('git', ['rev-parse', 'HEAD'], fixture.repo), before);
+  assert.equal(run('git', ['tag', '--list'], fixture.repo), '');
+});
+
+test('bulk move preflights all destinations before changing any task', t => {
+  const fixture = createRepo(t, false, true);
+  const candidateDir = path.join(fixture.repo, 'PM', 'e_release-candidate');
+  for (const name of ['feature.one.md', 'feature.two.md']) {
+    fs.writeFileSync(path.join(candidateDir, name), '# Task\nProduction deployment date: Pending deployment\n');
+  }
+  fs.writeFileSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.two.md'), 'existing\n');
+  const command = `
+. .\\pm-task-moves.ps1
+Move-PMTaskDocuments -RootPath (Get-Location).Path -Paths @((Resolve-Path 'PM\\e_release-candidate\\feature.one.md').Path, (Resolve-Path 'PM\\e_release-candidate\\feature.two.md').Path) -DestinationFolder 'f_done' -DeploymentDate '2026-01-01'
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: fixture.repo, encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Destination already exists/);
+  assert.match(fs.readFileSync(path.join(candidateDir, 'feature.one.md'), 'utf8'), /Pending deployment/);
+  assert.equal(fs.readFileSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.two.md'), 'utf8'), 'existing\n');
 });
 
 test('release WhatIf previews the sync without changing the repository', t => {

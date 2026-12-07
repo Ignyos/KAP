@@ -5,6 +5,7 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'whats-new-workflow.ps1')
+. (Join-Path $PSScriptRoot 'pm-task-moves.ps1')
 
 function Get-PMContext {
   $branch = & git branch --show-current
@@ -17,7 +18,7 @@ function Get-PMContext {
 function Get-PMStatuses {
   param([string]$RootPath)
   $readme = Get-Content -LiteralPath (Join-Path $RootPath 'PM\README.md') -Raw
-  foreach ($match in [regex]::Matches($readme, '(?m)^- `(?<folder>[a-e]_[a-z-]+)/`: (?<description>[^\r\n]+)')) {
+  foreach ($match in [regex]::Matches($readme, '(?m)^- `(?<folder>[a-f]_[a-z-]+)/`: (?<description>[^\r\n]+)')) {
     [pscustomobject]@{
       Folder = $match.Groups['folder'].Value
       Description = $match.Groups['description'].Value
@@ -401,7 +402,7 @@ function Move-PMTask {
   $target = Join-Path $RootPath "PM\$($Destination.Folder)\$([IO.Path]::GetFileName($Task.Path))"
   if (Test-Path -LiteralPath $target) { throw "Destination already exists: $target" }
   $date = $Task.DeploymentDate
-  if ($Destination.Folder -eq 'e_done') {
+  if ($Destination.Folder -eq 'f_done') {
     while ($true) {
       $date = Read-Host 'Date of successful production deployment (YYYY-MM-DD)'
       $parsed = [datetime]::MinValue
@@ -418,39 +419,7 @@ function Move-PMTask {
     return
   }
 
-  $documents = & git ls-files --cached --others --exclude-standard -- '*.md'
-  if ($LASTEXITCODE -ne 0) { throw 'Unable to list documentation for link updates.' }
-  $updates = @{}
-  foreach ($document in $documents) {
-    $source = Join-Path $RootPath $document
-    if (-not (Test-Path -LiteralPath $source)) { continue }
-    $original = Get-Content -LiteralPath $source -Raw
-    $updated = [regex]::Replace($original, '\]\((?:<(?<angle>[^>\r\n]+)>|(?<plain>[^\s)]+))(?<title>\s+"[^"\r\n]*")?\)', {
-      param($match)
-      $isWrapped = $match.Groups['angle'].Success
-      $link = if ($isWrapped) { $match.Groups['angle'].Value } else { $match.Groups['plain'].Value }
-      if ($link -match '^[a-zA-Z][a-zA-Z0-9+.-]*:' -or $link.StartsWith('#') -or $link.StartsWith('/')) {
-        return $match.Value
-      }
-      $parts = $link -split '#', 2
-      $resolved = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $source) $parts[0]))
-      if ($resolved -ne $Task.Path -and $source -ne $Task.Path) { return $match.Value }
-      $linkTarget = if ($resolved -eq $Task.Path) { $target } else { $resolved }
-      $linkSource = if ($source -eq $Task.Path) { $target } else { $source }
-      $relative = [IO.Path]::GetRelativePath((Split-Path -Parent $linkSource), $linkTarget).Replace('\', '/')
-      if ($parts.Count -eq 2) { $relative += "#$($parts[1])" }
-      if ($isWrapped) { $relative = "<$relative>" }
-      return "]($relative$($match.Groups['title'].Value))"
-    })
-    if ($source -eq $Task.Path) {
-      $updated = [regex]::Replace($updated, '(?m)^Production deployment date: [^\r\n]+', "Production deployment date: $date")
-    }
-    if ($updated -ne $original) { $updates[$source] = $updated }
-  }
-  foreach ($source in $updates.Keys) {
-    [IO.File]::WriteAllText($source, $updates[$source], [Text.UTF8Encoding]::new($false))
-  }
-  Move-Item -LiteralPath $Task.Path -Destination $target
+  Move-PMTaskDocuments -RootPath $RootPath -Paths @($Task.Path) -DestinationFolder $Destination.Folder -DeploymentDate $date
   Write-Host "Moved task to $target. Changes are not committed or pushed."
   if ($OfferWorkingBranch -and $Destination.Folder -eq 'c_in-progress') {
     Start-PMWorkingBranch -RootPath $RootPath -Task $Task -TaskPath $target
@@ -463,7 +432,7 @@ function Invoke-PMWorkflow {
   while ($true) {
     $context = Get-PMContext
     $statuses = @(Get-PMStatuses -RootPath $RootPath)
-    if ($statuses.Count -ne 5) { throw 'Expected all five status definitions in PM\README.md.' }
+    if ($statuses.Count -ne 6) { throw 'Expected all six status definitions in PM\README.md.' }
     $tasks = @(Get-PMTasks -RootPath $RootPath -Statuses $statuses)
     Write-Host "`nBranch: $(if ($context.Branch) { $context.Branch } else { 'Detached HEAD' })"
     Write-Host "Status: $(if ($context.Status.Count) { 'dirty working tree' } else { 'clean working tree' })"
@@ -518,7 +487,7 @@ function Invoke-PMWorkflow {
         return
       }
     }
-    $actions = @('Select a task', 'Change task status (Backlog, Planned, In progress, In review, Done)')
+    $actions = @('Select a task', 'Change task status (Backlog, Planned, In progress, In review, Release candidate, Done)')
     if ($context.Branch -eq 'dev') {
       $actions += @('Dev Publish (Build+Commit+Push)', 'Dev Publish (Build+Commit, No Push)')
     }

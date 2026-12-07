@@ -7,6 +7,21 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot 'whats-new-workflow.ps1')
+. (Join-Path $PSScriptRoot 'pm-task-moves.ps1')
+
+function Get-ReleaseCandidateSnapshot {
+  param([string]$RootPath)
+  $folder = Join-Path $RootPath 'PM\e_release-candidate'
+  if (-not (Test-Path -LiteralPath $folder -PathType Container)) { throw "Required status folder not found: $folder" }
+  return @(Get-ChildItem -LiteralPath $folder -Filter '*.md' -File | Sort-Object Name | ForEach-Object {
+    [pscustomobject]@{ Path = $_.FullName; Hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+  })
+}
+
+function Get-ReleaseCandidateFingerprint {
+  param([object[]]$Candidates)
+  return (($Candidates | ForEach-Object { "$($_.Path):$($_.Hash)" }) -join "`n")
+}
 
 function Invoke-Git {
   param(
@@ -233,7 +248,7 @@ function Sync-ReleaseToDev {
     return
   }
 
-  if (-not (Confirm-YesNo -Prompt "Create and merge a main-to-dev PR for release $TagName?" -DefaultNo)) {
+  if (-not (Confirm-YesNo -Prompt "Create and merge a main-to-dev PR for release ${TagName}?" -DefaultNo)) {
     Write-Host 'Sync declined; no PR was created.' -ForegroundColor Yellow
     return
   }
@@ -317,6 +332,22 @@ try {
     }
   }
 
+  $reviewFolder = Join-Path $repoRoot 'PM\d_in-review'
+  if (-not (Test-Path -LiteralPath $reviewFolder -PathType Container)) { throw "Required status folder not found: $reviewFolder" }
+  $inReview = @(Get-ChildItem -LiteralPath $reviewFolder -Filter '*.md' -File | Sort-Object Name)
+  if ($inReview.Count) {
+    Write-Warning 'In-review tasks are not marked as release candidates. Their changes already merged into dev may still be included in production:'
+    $inReview | ForEach-Object { Write-Host "  - $($_.Name)" }
+  }
+  $candidates = @(Get-ReleaseCandidateSnapshot -RootPath $repoRoot)
+  $candidateFingerprint = Get-ReleaseCandidateFingerprint -Candidates $candidates
+  $candidateList = if ($candidates.Count) {
+    ($candidates | ForEach-Object { "- PM/e_release-candidate/$([IO.Path]::GetFileName($_.Path))" }) -join "`n"
+  } else {
+    Write-Warning 'No release candidate tasks were found. Review the diff for release changes.'
+    '- None'
+  }
+
   $timestamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd-HH-mm")
   $tagName = $timestamp
 
@@ -366,14 +397,16 @@ try {
 You are updating release notes for this repository.
 
 Use these files:
-- Diff input: $diffFileName
+- Release candidate task documents (primary source):
+$candidateList
+- Diff input (verification and backup): release/$diffFileName
 - Release notes target: RELEASE_NOTES.md
 - Style guide: RELEASE_NOTES_STYLE.md
 
 Instructions:
 1) Read RELEASE_NOTES_STYLE.md and follow it exactly.
-2) Read $diffFileName completely.
-3) Update RELEASE_NOTES.md to reflect only the changes present in the diff.
+2) Read each release candidate task document and release/$diffFileName completely.
+3) Use the task documents as the primary source and the diff to verify the changes and identify any additional release changes. Include only changes supported by the diff.
 4) Keep language factual, concise, and user-facing.
 5) Do not invent features or fixes not present in the diff.
 6) Preserve existing formatting conventions in RELEASE_NOTES.md.
@@ -393,6 +426,10 @@ Instructions:
   Write-Host "Paste the prompt into AI, apply RELEASE_NOTES.md updates, then continue." -ForegroundColor Cyan
   Read-Host "Press Enter when release notes are ready"
 
+  if ((Get-ReleaseCandidateFingerprint -Candidates @(Get-ReleaseCandidateSnapshot -RootPath $repoRoot)) -cne $candidateFingerprint) {
+    throw 'Release candidate tasks changed during release-note preparation; restart the release to review the candidate set.'
+  }
+
   $noticeReview = Get-WhatsNewReview -Path (Join-Path $repoRoot 'docs\whats-new.json')
   Show-WhatsNewReview -Review $noticeReview
   if ($WhatIfMode) {
@@ -403,6 +440,9 @@ Instructions:
   }
   if (-not $WhatIfMode -and (Get-WhatsNewReview -Path (Join-Path $repoRoot 'docs\whats-new.json')).Text -cne $noticeReview.Text) {
     throw 'Notice file changed during review; release stopped.'
+  }
+  if ((Get-ReleaseCandidateFingerprint -Candidates @(Get-ReleaseCandidateSnapshot -RootPath $repoRoot)) -cne $candidateFingerprint) {
+    throw 'Release candidate tasks changed during release review; restart the release to review the candidate set.'
   }
 
   if ($isTestRun) {
@@ -467,11 +507,35 @@ Instructions:
 
   Write-Host ""
   Write-Host "Release workflow complete. Tag: $tagName" -ForegroundColor Green
+  $releaseHead = Invoke-Git -Args @('rev-parse', 'main^{commit}') -CaptureOutput
   if ($WhatIfMode) {
     Write-Host '[WhatIf] Would check main-to-dev sync conflicts and request approval.' -ForegroundColor Yellow
   }
   else {
     Sync-ReleaseToDev -TagName $tagName -LocalOnly:$NoPush
+  }
+  if (-not $WhatIfMode -and -not $NoPush -and $candidates.Count) {
+    Write-Host 'Release candidates:' -ForegroundColor Cyan
+    $candidates | ForEach-Object { Write-Host "  - $([IO.Path]::GetFileName($_.Path))" }
+    if (Confirm-YesNo -Prompt 'Has production deployment succeeded? Move all listed release candidates to Done?' -DefaultNo) {
+      do {
+        $date = Read-Host 'Date of successful production deployment (YYYY-MM-DD)'
+        $parsed = [datetime]::MinValue
+        $validDate = [datetime]::TryParseExact($date, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture,
+          [Globalization.DateTimeStyles]::None, [ref]$parsed) -and $parsed.Date -le (Get-Date).Date
+        if (-not $validDate) { Write-Warning 'Enter a valid deployment date that is not in the future.' }
+      } while (-not $validDate)
+      $currentBranch = Invoke-Git -Args @('branch', '--show-current') -CaptureOutput
+      $currentHead = Invoke-Git -Args @('rev-parse', 'main^{commit}') -CaptureOutput
+      $currentStatus = Invoke-Git -Args @('status', '--porcelain') -CaptureOutput
+      $currentCandidates = Get-ReleaseCandidateFingerprint -Candidates @(Get-ReleaseCandidateSnapshot -RootPath $repoRoot)
+      if ($currentBranch -ne 'main' -or $currentHead -ne $releaseHead -or
+          -not [string]::IsNullOrWhiteSpace($currentStatus) -or $currentCandidates -cne $candidateFingerprint) {
+        throw 'Repository or release candidates changed after release; no tasks were moved.'
+      }
+      Move-PMTaskDocuments -RootPath $repoRoot -Paths @($candidates.Path) -DestinationFolder 'f_done' -DeploymentDate $date
+      Write-Host 'Release candidates moved to Done. Review and commit these changes on main, then propagate them to dev separately.' -ForegroundColor Yellow
+    }
   }
 }
 finally {

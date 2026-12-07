@@ -9,11 +9,12 @@ function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kap-pm-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, 'PM'));
-  for (const status of ['a_backlog', 'b_planned', 'c_in-progress', 'd_in-review', 'e_done']) {
+  for (const status of ['a_backlog', 'b_planned', 'c_in-progress', 'd_in-review', 'e_release-candidate', 'f_done']) {
     fs.mkdirSync(path.join(root, 'PM', status));
   }
   fs.copyFileSync(path.join(__dirname, '..', 'PM', 'README.md'), path.join(root, 'PM', 'README.md'));
   fs.copyFileSync(path.join(__dirname, '..', 'pm-workflow.ps1'), path.join(root, 'pm-workflow.ps1'));
+  fs.copyFileSync(path.join(__dirname, '..', 'pm-task-moves.ps1'), path.join(root, 'pm-task-moves.ps1'));
   fs.copyFileSync(path.join(__dirname, '..', 'whats-new-workflow.ps1'), path.join(root, 'whats-new-workflow.ps1'));
   fs.mkdirSync(path.join(root, 'docs'));
   fs.writeFileSync(path.join(root, 'docs', 'whats-new.json'), '[]\n');
@@ -113,15 +114,25 @@ function gh {
 test('confirmed move records deployment date and updates incoming links', t => {
   const f = fixture(t);
   fs.appendFileSync(f.task, '\n[Sibling](<sibling task.md> "Details")\n');
-  const result = invoke(f, ['2', '5', 'invalid', '2026-01-01', 'y', '0']);
+  const result = invoke(f, ['2', '6', 'invalid', '2026-01-01', 'y', '0']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(fs.existsSync(f.task), false);
-  assert.match(fs.readFileSync(path.join(f.root, 'PM', 'e_done', 'feature.test.md'), 'utf8'),
+  assert.match(fs.readFileSync(path.join(f.root, 'PM', 'f_done', 'feature.test.md'), 'utf8'),
     /Production deployment date: 2026-01-01/);
-  assert.match(fs.readFileSync(path.join(f.root, 'PM', 'e_done', 'feature.test.md'), 'utf8'),
+  assert.match(fs.readFileSync(path.join(f.root, 'PM', 'f_done', 'feature.test.md'), 'utf8'),
     /\[Sibling\]\(<\.\.\/c_in-progress\/sibling task.md> "Details"\)/);
   assert.equal(fs.readFileSync(path.join(f.root, 'README.md'), 'utf8'),
-    '[Task](PM/e_done/feature.test.md#purpose)\n');
+    '[Task](PM/f_done/feature.test.md#purpose)\n');
+});
+
+test('a task can move to release candidate without a deployment date', t => {
+  const f = fixture(t);
+  const result = invoke(f, ['2', '5', 'y', '0']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const task = path.join(f.root, 'PM', 'e_release-candidate', 'feature.test.md');
+  assert.match(fs.readFileSync(task, 'utf8'), /Production deployment date: Pending deployment/);
+  assert.equal(fs.readFileSync(path.join(f.root, 'README.md'), 'utf8'),
+    '[Task](PM/e_release-candidate/feature.test.md#purpose)\n');
 });
 
 test('declined move changes no files', t => {
