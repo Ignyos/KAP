@@ -1,4 +1,4 @@
-var CACHE_NAME = 'kap-app-v2026-12-06-19-36-whats-new';
+var CACHE_NAME = 'kap-app-v2026-12-06-19-36-whats-new-scroll';
 var APP_SHELL = [
   './',
   './index.html',

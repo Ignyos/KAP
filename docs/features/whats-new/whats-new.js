@@ -18,7 +18,8 @@
     var ids = new Set();
     return value.map(function (notice) {
       if (!notice || !isNoticeId(notice.id) || ids.has(notice.id)
-        || notice.type !== 'new-feature' || typeof notice.message !== 'string' || !notice.message.trim()) {
+        || notice.type !== 'new-feature' || typeof notice.title !== 'string' || !notice.title.trim()
+        || typeof notice.message !== 'string' || !notice.message.trim()) {
         throw new Error('Invalid announcement.');
       }
       ids.add(notice.id);
@@ -39,10 +40,28 @@
     var viewport = document.createElement('div');
     viewport.className = 'whats-new-viewport';
     viewport.setAttribute('role', 'status');
-    var text = document.createElement('span');
-    text.className = 'whats-new-text';
-    text.textContent = notice.message;
-    viewport.appendChild(text);
+    var track = document.createElement('div');
+    track.className = 'whats-new-track';
+    function createNoticeText() {
+      var item = document.createElement('span');
+      item.className = 'whats-new-text';
+      var title = document.createElement('span');
+      title.className = 'whats-new-title';
+      title.textContent = notice.title;
+      var message = document.createElement('span');
+      message.textContent = notice.message;
+      item.appendChild(title);
+      item.appendChild(document.createTextNode(' '));
+      item.appendChild(message);
+      return item;
+    }
+    var text = createNoticeText();
+    var duplicate = createNoticeText();
+    duplicate.classList.add('whats-new-duplicate');
+    duplicate.setAttribute('aria-hidden', 'true');
+    track.appendChild(text);
+    track.appendChild(duplicate);
+    viewport.appendChild(track);
 
     var controls = document.createElement('div');
     controls.className = 'whats-new-controls';
@@ -72,10 +91,13 @@
     document.body.classList.add('has-whats-new');
 
     function updateLayout() {
-      var overflow = Math.max(0, text.scrollWidth - viewport.clientWidth);
+      var textWidth = text.getBoundingClientRect().width;
+      var overflow = Math.max(0, textWidth - viewport.getBoundingClientRect().width);
       banner.classList.toggle('has-overflow', overflow > 0);
-      banner.style.setProperty('--whats-new-overflow', overflow + 'px');
-      banner.style.setProperty('--whats-new-duration', Math.max(5000, overflow / 35 * 1000) + 'ms');
+      var gap = parseFloat(window.getComputedStyle(track).columnGap) || 0;
+      var distance = textWidth + gap;
+      banner.style.setProperty('--whats-new-distance', distance + 'px');
+      banner.style.setProperty('--whats-new-duration', Math.max(5000, distance / 35 * 1000) + 'ms');
       var headerTop = parseFloat(window.getComputedStyle(header).top) || 0;
       document.body.style.setProperty('--whats-new-header-bottom', (headerTop + header.offsetHeight) + 'px');
       document.body.style.setProperty('--whats-new-height', banner.offsetHeight + 'px');

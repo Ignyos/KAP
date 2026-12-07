@@ -16,14 +16,14 @@ Alert returning users to deliberately written announcements about new features w
 - A first-time visitor sees no notices. All currently available notices are automatically marked dismissed. A visitor whose browser data has been cleared is treated as new.
 - A returning visitor sees only the most recent pending notice. Older pending notices are automatically marked dismissed.
 - Notices use a consistent, single-line in-layout banner rather than a blocking pop-up. Its close button is fixed on the right; closing it dismisses that specific notice from future display.
-- The banner is sticky below the header and stays visible until closed. If its text overflows, wait three seconds and then start a repeating horizontal scroll. Other design considerations remain open.
+- The banner is sticky below the header and stays visible until closed. If its text overflows, wait three seconds and then scroll the title and message in a seamless repeating loop.
 - Honor reduced-motion settings by showing only the text that fits without animation. When text overflows, icons help users navigate it.
-- The notice type defines its color and animation behavior. `new-feature` uses a blue color theme and the three-second delay and overflow scrolling described above. Its text could begin with `New -- ` followed by the message.
-- The message is the text that scrolls; notices do not have a title field.
+- The notice type defines its color and animation behavior. `new-feature` uses a blue color theme and the three-second delay and overflow scrolling described above.
+- Each notice has a required title with a different text color, followed by its message. Both scroll together when the text overflows.
 - The system supports different message types; the first is a new-feature message.
 - Clicking the banner itself does nothing. Only its close button closes it; other actions can be revisited if a need arises.
-- Messages are plain text.
-- The JSON is an array of objects with `id`, `type`, and `message`. The first type is `new-feature`.
+- Titles and messages are plain text.
+- The JSON is an array of objects with `id`, `type`, `title`, and `message`. The first type is `new-feature`.
 - Notice records are not attached to application versions. Returning users may see the most recent pending notice even after missing multiple updates.
 - The initial announcement file is empty.
 - Use a new IndexedDB metadata store for notice initialization state and the last dismissed notice ID.
@@ -56,15 +56,21 @@ Alert returning users to deliberately written announcements about new features w
   returning visitors and stores the dismissed-notice watermark. This metadata
   is excluded from backup exports.
 - The `docs/whats-new.json` file accepts `new-feature` records with
-  unique UTC timestamp IDs in `YYYYMMDDHHmmss` form and plain-text messages.
+  unique UTC timestamp IDs in `YYYYMMDDHHmmss` form and plain-text titles and messages.
   Unsupported types and invalid records are rejected. It currently contains a
   temporary test notice; remove it before production.
-- The banner uses the blue theme, scrolls overflowing text after three seconds,
-  and provides overflow navigation when reduced motion is requested.
+- The banner uses the blue theme, seamlessly repeats overflowing text after
+  three seconds, and provides overflow navigation when reduced motion is requested.
 - The notice file is fetched from the network on app opening; offline notice
   support and a retention policy are not implemented.
 
 ## Work and Validation Notes
+- On 2026-12-07, 10 notice tests passed. An isolated browser check verified
+  the loop boundary, reduced-motion navigation, and resizing from overflow to
+  a fully visible notice.
+- `dev` contains an additional test notice without a title that is not present
+  on this working branch. Reconcile notice data and add required titles when
+  integrating the branch.
 - On 2026-12-06, the temporary notice text and ID were updated for testing.
   Its ID, `20261208235233`, is later than the current UTC time at commit
   preparation. Dismissing it can suppress notices with earlier IDs; review the

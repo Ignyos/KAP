@@ -144,19 +144,37 @@ body.is-dev-host .tab-nav {
   overflow: hidden;
 }
 
-.whats-new-text {
-  display: inline-block;
+.whats-new-track {
+  display: flex;
+  gap: 2rem;
   width: max-content;
   white-space: nowrap;
 }
 
-.whats-new-banner.has-overflow .whats-new-text {
+.whats-new-text {
+  flex: none;
+}
+
+.whats-new-title {
+  color: #ffe28a;
+  font-weight: 700;
+}
+
+.whats-new-duplicate {
+  display: none;
+}
+
+.whats-new-banner.has-overflow .whats-new-duplicate {
+  display: inline;
+}
+
+.whats-new-banner.has-overflow .whats-new-track {
   animation: whats-new-scroll var(--whats-new-duration) linear 3s infinite;
 }
 
 @keyframes whats-new-scroll {
   from { transform: translateX(0); }
-  to { transform: translateX(calc(-1 * var(--whats-new-overflow))); }
+  to { transform: translateX(calc(-1 * var(--whats-new-distance))); }
 }
 
 .whats-new-controls {
@@ -186,8 +204,12 @@ body.has-whats-new .tab-nav {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .whats-new-banner.has-overflow .whats-new-text {
+  .whats-new-banner.has-overflow .whats-new-track {
     animation: none;
+  }
+
+  .whats-new-banner.has-overflow .whats-new-duplicate {
+    display: none;
   }
 
   .whats-new-banner.has-overflow .whats-new-controls {
