@@ -6,6 +6,22 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot 'whats-new-workflow.ps1')
+. (Join-Path $PSScriptRoot 'pm-task-moves.ps1')
+
+function Get-ReleaseCandidateSnapshot {
+  param([string]$RootPath)
+  $folder = Join-Path $RootPath 'PM\e_release-candidate'
+  if (-not (Test-Path -LiteralPath $folder -PathType Container)) { throw "Required status folder not found: $folder" }
+  return @(Get-ChildItem -LiteralPath $folder -Filter '*.md' -File | Sort-Object Name | ForEach-Object {
+    [pscustomobject]@{ Path = $_.FullName; Hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+  })
+}
+
+function Get-ReleaseCandidateFingerprint {
+  param([object[]]$Candidates)
+  return (($Candidates | ForEach-Object { "$($_.Path):$($_.Hash)" }) -join "`n")
+}
 
 function Invoke-Git {
   param(
@@ -17,11 +33,8 @@ function Invoke-Git {
 
   $commandText = "git " + ($Args -join " ")
 
-  if ($WhatIfMode) {
+  if ($WhatIfMode -and -not $CaptureOutput) {
     Write-Host "[WhatIf] $commandText" -ForegroundColor Yellow
-    if ($CaptureOutput) {
-      return ""
-    }
     return
   }
 
@@ -135,6 +148,145 @@ function Invoke-BuildScript {
   }
 }
 
+function Write-ProdCname {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$RootPath,
+    [Parameter(Mandatory = $true)]
+    [string]$PublishDir,
+    [string]$ProdCname,
+    [switch]$WhatIfMode
+  )
+
+  if ([string]::IsNullOrWhiteSpace($ProdCname)) {
+    Write-Warning 'PROD_CNAME is empty. Skipping production CNAME write.'
+    return
+  }
+
+  $publishRoot = Join-Path $RootPath $PublishDir
+  if (-not (Test-Path -LiteralPath $publishRoot)) {
+    throw "Publish directory not found for CNAME write: $publishRoot"
+  }
+
+  $cnamePath = Join-Path $publishRoot 'CNAME'
+  if ($WhatIfMode) {
+    Write-Host "[WhatIf] Would write production CNAME: $cnamePath" -ForegroundColor Yellow
+    return
+  }
+
+  Set-Content -LiteralPath $cnamePath -Value $ProdCname -NoNewline
+  Write-Host "Wrote production CNAME: $cnamePath" -ForegroundColor Green
+}
+
+function Sync-ReleaseToDev {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$TagName,
+    [switch]$LocalOnly
+  )
+
+  if ($LocalOnly) {
+    $target = 'dev'
+    Write-Host 'NoPush is enabled: remote sync is unavailable because the release has not been pushed.' -ForegroundColor Yellow
+  }
+  else {
+    Invoke-Git -Args @('fetch', 'origin', 'main', 'dev')
+    $target = 'origin/dev'
+    $remoteMain = Invoke-Git -Args @('rev-parse', 'origin/main') -CaptureOutput
+    $localMain = Invoke-Git -Args @('rev-parse', 'main') -CaptureOutput
+    if ($remoteMain -ne $localMain) {
+      throw 'origin/main does not match local main. Sync stopped; inspect the branches before retrying.'
+    }
+  }
+
+  $targetCommit = Invoke-Git -Args @('rev-parse', '--verify', "$target^{commit}") -CaptureOutput
+  $mainCommit = Invoke-Git -Args @('rev-parse', 'main^{commit}') -CaptureOutput
+  & git merge-base --is-ancestor $mainCommit $targetCommit
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host "$target already contains main; no sync is needed." -ForegroundColor Green
+    return
+  }
+  if ($LASTEXITCODE -ne 1) {
+    throw 'Unable to determine whether dev already contains main.'
+  }
+
+  $mergeCheck = & git merge-tree --write-tree $targetCommit $mainCommit 2>&1
+  if ($LASTEXITCODE -eq 1) {
+    Write-Warning "Main-to-dev sync has conflicts. No sync was performed.`n$($mergeCheck -join "`n")"
+    throw 'Resolve the main-to-dev conflicts before syncing.'
+  }
+  if ($LASTEXITCODE -ne 0) {
+    throw "Unable to check main-to-dev conflicts:`n$($mergeCheck -join "`n")"
+  }
+
+  Write-Host "Main-to-dev sync is conflict-free for $target at $targetCommit and main at $mainCommit." -ForegroundColor Cyan
+  Write-Host "Review the main-only changes with: git log --oneline $target..main; git diff --stat $target main" -ForegroundColor Cyan
+  if ($LocalOnly) {
+    if (-not (Confirm-YesNo -Prompt 'Merge main into local dev only? No remote changes will be made.' -DefaultNo)) {
+      Write-Host 'Local sync declined; no sync was performed.' -ForegroundColor Yellow
+      return
+    }
+    $currentMain = Invoke-Git -Args @('rev-parse', 'main^{commit}') -CaptureOutput
+    $currentDev = Invoke-Git -Args @('rev-parse', 'dev^{commit}') -CaptureOutput
+    if ($currentMain -ne $mainCommit -or $currentDev -ne $targetCommit) {
+      throw 'Local main or dev changed after the conflict check. Sync stopped; review the new branch state.'
+    }
+    Invoke-Git -Args @('switch', 'dev')
+    try {
+      Invoke-Git -Args @('merge', '--no-edit', 'main')
+    }
+    finally {
+      $status = Invoke-Git -Args @('status', '--porcelain') -CaptureOutput
+      if ([string]::IsNullOrWhiteSpace($status)) {
+        Invoke-Git -Args @('switch', 'main')
+      }
+      else {
+        Write-Warning 'The local dev worktree is not clean. Resolve the merge and return to main manually.'
+      }
+    }
+    Write-Host 'Local dev now contains main. Nothing was pushed.' -ForegroundColor Green
+    return
+  }
+
+  if (-not (Confirm-YesNo -Prompt "Create and merge a main-to-dev PR for release ${TagName}?" -DefaultNo)) {
+    Write-Host 'Sync declined; no PR was created.' -ForegroundColor Yellow
+    return
+  }
+
+  Invoke-Git -Args @('fetch', 'origin', 'main', 'dev')
+  $currentMain = Invoke-Git -Args @('rev-parse', 'origin/main') -CaptureOutput
+  $currentDev = Invoke-Git -Args @('rev-parse', 'origin/dev') -CaptureOutput
+  if ($currentMain -ne $mainCommit -or $currentDev -ne $targetCommit) {
+    throw 'Remote main or dev changed after the conflict check. Sync stopped; review the new branch state.'
+  }
+
+  $prOutput = & gh pr create --base dev --head main --title "Sync main to dev after release $TagName" --body "Sync production release $TagName back to dev." 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    throw "Unable to create main-to-dev PR:`n$($prOutput -join "`n")"
+  }
+  $prUrl = ($prOutput | Select-Object -Last 1).ToString().Trim()
+  if ($prUrl -notmatch '^https?://') {
+    throw "PR creation did not return a URL. Inspect GitHub before retrying:`n$($prOutput -join "`n")"
+  }
+
+  Invoke-Git -Args @('fetch', 'origin', 'main', 'dev')
+  $currentMain = Invoke-Git -Args @('rev-parse', 'origin/main') -CaptureOutput
+  $currentDev = Invoke-Git -Args @('rev-parse', 'origin/dev') -CaptureOutput
+  if ($currentMain -ne $mainCommit -or $currentDev -ne $targetCommit) {
+    throw "Remote main or dev changed after PR creation. Review $prUrl before merging."
+  }
+
+  $mergeOutput = & gh pr merge $prUrl --merge --match-head-commit $mainCommit 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    throw "Unable to merge $prUrl. The PR remains available for review:`n$($mergeOutput -join "`n")"
+  }
+  $prState = & gh pr view $prUrl --json state --jq '.state' 2>&1
+  if ($LASTEXITCODE -ne 0 -or ($prState -join '').Trim() -ne 'MERGED') {
+    throw "Unable to confirm that $prUrl was merged. Check the PR before retrying:`n$($prState -join "`n")"
+  }
+  Write-Host "Main-to-dev sync merged: $prUrl" -ForegroundColor Green
+}
+
 $scriptDir = Split-Path -Parent $PSCommandPath
 Push-Location $scriptDir
 try {
@@ -180,14 +332,31 @@ try {
     }
   }
 
+  $reviewFolder = Join-Path $repoRoot 'PM\d_in-review'
+  if (-not (Test-Path -LiteralPath $reviewFolder -PathType Container)) { throw "Required status folder not found: $reviewFolder" }
+  $inReview = @(Get-ChildItem -LiteralPath $reviewFolder -Filter '*.md' -File | Sort-Object Name)
+  if ($inReview.Count) {
+    Write-Warning 'In-review tasks are not marked as release candidates. Their changes already merged into dev may still be included in production:'
+    $inReview | ForEach-Object { Write-Host "  - $($_.Name)" }
+  }
+  $candidates = @(Get-ReleaseCandidateSnapshot -RootPath $repoRoot)
+  $candidateFingerprint = Get-ReleaseCandidateFingerprint -Candidates $candidates
+  $candidateList = if ($candidates.Count) {
+    ($candidates | ForEach-Object { "- PM/e_release-candidate/$([IO.Path]::GetFileName($_.Path))" }) -join "`n"
+  } else {
+    Write-Warning 'No release candidate tasks were found. Review the diff for release changes.'
+    '- None'
+  }
+
   $timestamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd-HH-mm")
   $tagName = $timestamp
 
   Update-AssetVersionReferences -RootPath $repoRoot -Version $timestamp -WhatIfMode:$WhatIfMode
+  Write-ProdCname -RootPath $repoRoot -PublishDir 'docs' -ProdCname 'kap.ignyos.com' -WhatIfMode:$WhatIfMode
   Invoke-BuildScript -RootPath $repoRoot -WhatIfMode:$WhatIfMode
 
   $releaseDir = Join-Path $repoRoot "release"
-  if (-not (Test-Path -LiteralPath $releaseDir)) {
+  if (-not $WhatIfMode -and -not (Test-Path -LiteralPath $releaseDir)) {
     New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
   }
   $diffFileName = "rel-$timestamp.txt"
@@ -228,14 +397,16 @@ try {
 You are updating release notes for this repository.
 
 Use these files:
-- Diff input: $diffFileName
+- Release candidate task documents (primary source):
+$candidateList
+- Diff input (verification and backup): release/$diffFileName
 - Release notes target: RELEASE_NOTES.md
 - Style guide: RELEASE_NOTES_STYLE.md
 
 Instructions:
 1) Read RELEASE_NOTES_STYLE.md and follow it exactly.
-2) Read $diffFileName completely.
-3) Update RELEASE_NOTES.md to reflect only the changes present in the diff.
+2) Read each release candidate task document and release/$diffFileName completely.
+3) Use the task documents as the primary source and the diff to verify the changes and identify any additional release changes. Include only changes supported by the diff.
 4) Keep language factual, concise, and user-facing.
 5) Do not invent features or fixes not present in the diff.
 6) Preserve existing formatting conventions in RELEASE_NOTES.md.
@@ -254,6 +425,25 @@ Instructions:
   Write-Host ""
   Write-Host "Paste the prompt into AI, apply RELEASE_NOTES.md updates, then continue." -ForegroundColor Cyan
   Read-Host "Press Enter when release notes are ready"
+
+  if ((Get-ReleaseCandidateFingerprint -Candidates @(Get-ReleaseCandidateSnapshot -RootPath $repoRoot)) -cne $candidateFingerprint) {
+    throw 'Release candidate tasks changed during release-note preparation; restart the release to review the candidate set.'
+  }
+
+  $noticeReview = Get-WhatsNewReview -Path (Join-Path $repoRoot 'docs\whats-new.json')
+  Show-WhatsNewReview -Review $noticeReview
+  if ($WhatIfMode) {
+    Write-Host '[WhatIf] Would request approval of the notice file before release.' -ForegroundColor Yellow
+  }
+  elseif (-not (Confirm-YesNo -Prompt 'Approve this notice file for the release commit?' -DefaultNo)) {
+    throw 'Release cancelled during notice review.'
+  }
+  if (-not $WhatIfMode -and (Get-WhatsNewReview -Path (Join-Path $repoRoot 'docs\whats-new.json')).Text -cne $noticeReview.Text) {
+    throw 'Notice file changed during review; release stopped.'
+  }
+  if ((Get-ReleaseCandidateFingerprint -Candidates @(Get-ReleaseCandidateSnapshot -RootPath $repoRoot)) -cne $candidateFingerprint) {
+    throw 'Release candidate tasks changed during release review; restart the release to review the candidate set.'
+  }
 
   if ($isTestRun) {
     Write-Host ""
@@ -283,6 +473,18 @@ Instructions:
     }
   }
 
+  if ($noticeReview.Warnings.Count -and -not $WhatIfMode) {
+    $releaseHead = Invoke-Git -Args @('rev-parse', 'HEAD') -CaptureOutput
+    if (-not (Confirm-YesNo -Prompt 'Notice validation reported warnings. Continue with release tagging and publishing?' -DefaultNo)) {
+      Write-Warning 'Release stopped after the commit; no tag or push was performed.'
+      return
+    }
+    if ((Invoke-Git -Args @('rev-parse', 'HEAD') -CaptureOutput) -ne $releaseHead -or
+        -not [string]::IsNullOrWhiteSpace((Invoke-Git -Args @('status', '--porcelain') -CaptureOutput))) {
+      throw 'Repository changed during notice warning approval; release stopped.'
+    }
+  }
+
   $localTagMatch = Invoke-Git -Args @("tag", "-l", $tagName) -CaptureOutput
   if (-not [string]::IsNullOrWhiteSpace($localTagMatch)) {
     throw "Tag already exists locally: $tagName"
@@ -305,6 +507,36 @@ Instructions:
 
   Write-Host ""
   Write-Host "Release workflow complete. Tag: $tagName" -ForegroundColor Green
+  $releaseHead = Invoke-Git -Args @('rev-parse', 'main^{commit}') -CaptureOutput
+  if ($WhatIfMode) {
+    Write-Host '[WhatIf] Would check main-to-dev sync conflicts and request approval.' -ForegroundColor Yellow
+  }
+  else {
+    Sync-ReleaseToDev -TagName $tagName -LocalOnly:$NoPush
+  }
+  if (-not $WhatIfMode -and -not $NoPush -and $candidates.Count) {
+    Write-Host 'Release candidates:' -ForegroundColor Cyan
+    $candidates | ForEach-Object { Write-Host "  - $([IO.Path]::GetFileName($_.Path))" }
+    if (Confirm-YesNo -Prompt 'Has production deployment succeeded? Move all listed release candidates to Done?' -DefaultNo) {
+      do {
+        $date = Read-Host 'Date of successful production deployment (YYYY-MM-DD)'
+        $parsed = [datetime]::MinValue
+        $validDate = [datetime]::TryParseExact($date, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture,
+          [Globalization.DateTimeStyles]::None, [ref]$parsed) -and $parsed.Date -le (Get-Date).Date
+        if (-not $validDate) { Write-Warning 'Enter a valid deployment date that is not in the future.' }
+      } while (-not $validDate)
+      $currentBranch = Invoke-Git -Args @('branch', '--show-current') -CaptureOutput
+      $currentHead = Invoke-Git -Args @('rev-parse', 'main^{commit}') -CaptureOutput
+      $currentStatus = Invoke-Git -Args @('status', '--porcelain') -CaptureOutput
+      $currentCandidates = Get-ReleaseCandidateFingerprint -Candidates @(Get-ReleaseCandidateSnapshot -RootPath $repoRoot)
+      if ($currentBranch -ne 'main' -or $currentHead -ne $releaseHead -or
+          -not [string]::IsNullOrWhiteSpace($currentStatus) -or $currentCandidates -cne $candidateFingerprint) {
+        throw 'Repository or release candidates changed after release; no tasks were moved.'
+      }
+      Move-PMTaskDocuments -RootPath $repoRoot -Paths @($candidates.Path) -DestinationFolder 'f_done' -DeploymentDate $date
+      Write-Host 'Release candidates moved to Done. Review and commit these changes on main, then propagate them to dev separately.' -ForegroundColor Yellow
+    }
+  }
 }
 finally {
   Pop-Location

@@ -60,91 +60,21 @@
   }
 
   async function addListItemWithDiscoveryModal(listRecord, detailItems) {
-    var result = await window.KaPUI.ShowDiscoveryItemModal(window.KaPItemDiscovery.buildAddItemModalOptions({
+    await window.KaPItemEditor.add({
       title: 'Add Item to Grocery List',
       currentContextLabel: 'list',
-      detailItems: detailItems
-    }));
-
-    if (result === null) {
-      return;
-    }
-
-    try {
-      await window.KaPListsService.addItemToList(
-        listRecord.id,
-        result.item.id,
-        result.name,
-        result.quantity,
-        result.description
-      );
-
-      await window.KaPItemsService.setItemCategory(
-        result.item.id,
-        result.categoryId || '',
-        result.categoryName || '',
-        result.name
-      );
-    } catch (error) {
-      await showError(error.message || 'Unable to add item.');
-    }
+      detailItems: detailItems,
+      addToRecord: function (itemId, values, db) {
+        return window.KaPListsService.addItemToList(
+          listRecord.id, itemId, values.name, values.quantity, values.description,
+          values.unitOfMeasureId, values.quantityText, db
+        );
+      }
+    });
   }
 
   async function editListItemWithPrompt(listRecord, detailItem) {
-    var result = await window.KaPUI.ShowDiscoveryItemModal({
-      title: 'Edit Item',
-      confirmLabel: 'Save',
-      itemNamePlaceholder: 'Item name',
-      categoryPlaceholder: 'Search or type category',
-      descriptionPlaceholder: 'Item notes',
-      initialName: detailItem.name,
-      initialCategoryId: detailItem.categoryId,
-      initialCategoryName: detailItem.categoryName,
-      initialDescription: detailItem.description,
-      showQuantityField: false,
-      showCategoryField: true,
-      getAllCategories: function () {
-        return window.KaPCategoriesService.getAllCategories();
-      },
-      searchCategories: function (query) {
-        return window.KaPCategoriesService.searchCategories(query);
-      },
-      resolveExactCategory: function (name) {
-        return window.KaPCategoriesService.resolveExactCategory(name);
-      },
-      createCategory: function (name) {
-        return window.KaPCategoriesService.createCategory(name);
-      },
-      deleteCategory: function (category) {
-        return window.KaPCategoriesService.deleteCategory(category.id);
-      },
-      enableSuggestions: false
-    });
-
-    if (result === null) {
-      return;
-    }
-
-    try {
-      await window.KaPListsService.updateListItem(
-        listRecord.id,
-        detailItem.id,
-        result.name,
-        detailItem.quantity,
-        result.description
-      );
-
-      if (detailItem.itemId) {
-        await window.KaPItemsService.setItemCategory(
-          detailItem.itemId,
-          result.categoryId || '',
-          result.categoryName || '',
-          result.name
-        );
-      }
-    } catch (error) {
-      await showError(error.message || 'Unable to update item.');
-    }
+    await window.KaPItemEditor.edit(listRecord, detailItem);
   }
 
   async function removeListItemWithConfirm(listRecord, detailItem) {

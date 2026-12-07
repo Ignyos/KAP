@@ -30,5 +30,8 @@ var AppInit = {
     window.KaPSettings.applyTextSize(window.KaPSettings.get(window.KaPSettings.KEYS.TEXT_SIZE));
     await window.KaPDB.open();
     await window.KaPMainPage.initialize();
+    window.KaPWhatsNew.initialize().catch(function (error) {
+      console.error('Unable to load announcements:', error);
+    });
   }
 };

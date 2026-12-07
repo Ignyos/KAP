@@ -23,8 +23,8 @@
     return String(name || '').trim().toLowerCase();
   }
 
-  async function requireTemplateById(templateId) {
-    var record = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.LIST_RECORDS, templateId);
+  async function requireTemplateById(templateId, database) {
+    var record = await (database || window.KaPDB).readByKey(window.KaPStores.STORE_NAMES.LIST_RECORDS, templateId);
     if (!record || record.type !== TEMPLATE_TYPE) {
       throw new Error('Template not found.');
     }
@@ -32,8 +32,8 @@
     return record;
   }
 
-  async function requireItemById(itemId) {
-    var item = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.ITEMS, itemId);
+  async function requireItemById(itemId, database) {
+    var item = await (database || window.KaPDB).readByKey(window.KaPStores.STORE_NAMES.ITEMS, itemId);
     if (!item) {
       throw new Error('Item not found.');
     }
@@ -41,8 +41,8 @@
     return item;
   }
 
-  async function readJoinRecordsByTemplateId(templateId) {
-    return window.KaPDB.readAllFromIndex(
+  async function readJoinRecordsByTemplateId(templateId, database) {
+    return (database || window.KaPDB).readAllFromIndex(
       window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS,
       window.KaPStores.INDEX_NAMES.LIST_RECORD_ITEMS_BY_LIST_RECORD_ID,
       templateId
@@ -139,6 +139,9 @@
 
   async function getTemplateItems(templateId) {
     await requireTemplateById(templateId);
+    var units = await window.KaPDB.readAll(window.KaPStores.STORE_NAMES.UNIT_OF_MEASURES);
+    var unitsById = {};
+    units.forEach(function (unit) { unitsById[unit.id] = unit; });
     var listRecords = await getAllListRecords();
     var listNamesById = {};
     listRecords.forEach(function (listRecord) {
@@ -185,7 +188,9 @@
     var joinRecords = await readJoinRecordsByTemplateId(templateId);
     var detailItems = await Promise.all(
       joinRecords.map(async function (joinRecord) {
-        var item = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.ITEMS, joinRecord.itemId);
+        var item = joinRecord.itemId
+          ? await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.ITEMS, joinRecord.itemId)
+          : null;
         if (!joinRecord.name && item && item.name) {
           joinRecord.name = item.name;
           await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
@@ -216,6 +221,12 @@
           itemId: joinRecord.itemId,
           name: itemName,
           quantity: joinRecord.quantity,
+          quantityValue: joinRecord.quantityValue == null ? joinRecord.quantity : joinRecord.quantityValue,
+          quantityText: joinRecord.quantityText || null,
+          unitOfMeasureId: joinRecord.unitOfMeasureId || null,
+          uomAbbreviation: joinRecord.unitOfMeasureId && unitsById[joinRecord.unitOfMeasureId]
+            ? (unitsById[joinRecord.unitOfMeasureId].abbreviation || unitsById[joinRecord.unitOfMeasureId].name)
+            : null,
           description: joinRecord.description,
           categoryId: (item && item.categoryId) || '',
           categoryName: (item && item.categoryName) || '',
@@ -228,30 +239,39 @@
     return sortByNameAscending(detailItems);
   }
 
-  async function addItemToTemplate(templateId, itemId, name, quantity, description) {
-    await requireTemplateById(templateId);
+  async function addItemToTemplate(templateId, itemId, name, quantity, description, unitOfMeasureId, quantityText, database) {
+    var db = database || window.KaPDB;
+    await requireTemplateById(templateId, db);
     var safeName = window.KaPItemEntryRules.ensureValidItemEntryName(name);
 
-    var joinRecords = await readJoinRecordsByTemplateId(templateId);
+    var joinRecords = await readJoinRecordsByTemplateId(templateId, db);
     var existingByName = window.KaPItemEntryRules.findJoinRecordByName(joinRecords, safeName);
 
     if (existingByName) {
+      if (database) {
+        throw new Error('This item is already on this template.');
+      }
       existingByName.quantity = window.KaPItemEntryRules.incrementQuantity(existingByName.quantity);
-      await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existingByName);
+      existingByName.quantityValue = existingByName.quantity;
+      existingByName.quantityText = String(existingByName.quantity);
+      await db.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existingByName);
       return existingByName;
     }
 
-    await requireItemById(itemId);
+    await requireItemById(itemId, db);
     var joinRecord = {
       id: window.KaPIds.NewId(),
       listRecordId: templateId,
       itemId: itemId,
       name: safeName,
-      quantity: window.KaPItemEntryRules.normalizeOptionalIntegerQuantity(quantity),
+      quantity: window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(quantity),
+      quantityValue: window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(quantity),
+      quantityText: quantityText || null,
+      unitOfMeasureId: unitOfMeasureId || null,
       description: window.KaPItemEntryRules.normalizeDescription(description)
     };
 
-    await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
+    await db.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
     return joinRecord;
   }
 
@@ -263,7 +283,9 @@
     }
 
     existing.name = window.KaPItemEntryRules.ensureValidItemEntryName(name);
-    existing.quantity = window.KaPItemEntryRules.normalizeOptionalIntegerQuantity(quantity);
+    existing.quantity = window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(quantity);
+    existing.quantityValue = existing.quantity;
+    existing.quantityText = quantity == null ? null : String(quantity);
     existing.description = window.KaPItemEntryRules.normalizeDescription(description);
 
     await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existing);
@@ -289,6 +311,8 @@
 
     var current = existing.quantity == null ? 1 : existing.quantity;
     existing.quantity = current + 1;
+    existing.quantityValue = existing.quantity;
+    existing.quantityText = String(existing.quantity);
     await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existing);
     return existing;
   }
@@ -301,7 +325,9 @@
     }
 
     var current = existing.quantity == null ? 1 : existing.quantity;
-    existing.quantity = Math.max(1, current - 1);
+    existing.quantity = current > 1 ? current - 1 : current;
+    existing.quantityValue = existing.quantity;
+    existing.quantityText = String(existing.quantity);
     await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existing);
     return existing;
   }

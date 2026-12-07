@@ -1,4 +1,4 @@
-var CACHE_NAME = 'kap-app-v2026-07-03-dev-banner-1';
+var CACHE_NAME = 'kap-app-v2026-12-07-16-04-whats-new-scroll';
 var APP_SHELL = [
   './',
   './index.html',
@@ -18,13 +18,15 @@ var APP_SHELL = [
   './data/db.js',
   './ui/ui.js',
   './features/items/items-service.js',
+  './features/items/item-editor.js',
   './features/categories/categories-service.js',
   './features/lists/lists-service.js',
   './features/lists/lists-page.js',
   './features/templates/templates-service.js',
   './features/templates/templates-page.js',
   './features/settings/settings-page.js',
-  './features/main/main-page.js'
+  './features/main/main-page.js',
+  './features/whats-new/whats-new.js'
 ];
 
 self.addEventListener('install', function (event) {
@@ -59,6 +61,11 @@ self.addEventListener('fetch', function (event) {
 
   var requestUrl = new URL(event.request.url);
   if (requestUrl.origin !== self.location.origin) {
+    return;
+  }
+
+  if (requestUrl.pathname === new URL('./whats-new.json', self.location.href).pathname) {
+    event.respondWith(fetch(event.request));
     return;
   }
 

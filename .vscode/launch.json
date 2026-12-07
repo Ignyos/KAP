@@ -2,46 +2,11 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Clean",
+      "name": "PM Workflow",
       "type": "PowerShell",
       "request": "launch",
-      "script": "${workspaceFolder}/clean.ps1",
+      "script": "${workspaceFolder}/pm-workflow.ps1",
       "args": []
-    },
-    {
-      "name": "Build",
-      "type": "PowerShell",
-      "request": "launch",
-      "script": "${workspaceFolder}/build.ps1",
-      "args": []
-    },
-    {
-      "name": "Release",
-      "type": "PowerShell",
-      "request": "launch",
-      "script": "${workspaceFolder}/release.ps1",
-      "args": []
-    },
-    {
-      "name": "Dev Publish (Build+Commit+Push)",
-      "type": "PowerShell",
-      "request": "launch",
-      "script": "${workspaceFolder}/dev-publish.ps1",
-      "args": [
-        "-RequiredBranch",
-        "dev"
-      ]
-    },
-    {
-      "name": "Dev Publish (Build+Commit, No Push)",
-      "type": "PowerShell",
-      "request": "launch",
-      "script": "${workspaceFolder}/dev-publish.ps1",
-      "args": [
-        "-RequiredBranch",
-        "dev",
-        "-NoPush"
-      ]
     }
   ]
 }
