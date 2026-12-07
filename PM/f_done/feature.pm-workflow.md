@@ -1,7 +1,7 @@
 # PM Workflow
 
 Working branch: feature/pm-workflow-dirty-dev
-Production deployment date: Pending deployment
+Production deployment date: 2026-12-07
 
 ## Purpose
 Provide one interactive PowerShell entry point for project-management actions

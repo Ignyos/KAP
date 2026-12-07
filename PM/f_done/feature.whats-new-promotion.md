@@ -1,7 +1,7 @@
 # What's New Promotion Workflow
 
 Working branch: feature/whats-new-promotion
-Production deployment date: Pending deployment
+Production deployment date: 2026-12-07
 
 ## Purpose
 Make notice creation part of working-branch promotion and review notices before production release.

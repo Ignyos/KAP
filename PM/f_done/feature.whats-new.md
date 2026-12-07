@@ -1,7 +1,7 @@
 # What's New Requirements
 
 Working branch: feature/whats-new
-Production deployment date: Pending deployment
+Production deployment date: 2026-12-07
 
 ## Status
 Implementation in progress.

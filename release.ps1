@@ -249,7 +249,7 @@ function Sync-ReleaseToDev {
   }
 
   if (-not (Confirm-YesNo -Prompt "Create and merge a main-to-dev PR for release ${TagName}?" -DefaultNo)) {
-    Write-Host 'Sync declined; no PR was created.' -ForegroundColor Yellow
+    Write-Host 'Sync declined; no PR was created. Propagate main to dev separately.' -ForegroundColor Yellow
     return
   }
 
@@ -534,7 +534,65 @@ Instructions:
         throw 'Repository or release candidates changed after release; no tasks were moved.'
       }
       Move-PMTaskDocuments -RootPath $repoRoot -Paths @($candidates.Path) -DestinationFolder 'f_done' -DeploymentDate $date
-      Write-Host 'Release candidates moved to Done. Review and commit these changes on main, then propagate them to dev separately.' -ForegroundColor Yellow
+      Invoke-Git -Args @('add', '-A')
+      Write-Host 'Review the staged post-release task changes:' -ForegroundColor Cyan
+      Invoke-Git -Args @('--no-pager', 'diff', '--cached', '--no-ext-diff')
+      $reviewedTree = Invoke-Git -Args @('write-tree') -CaptureOutput
+      $reviewedStatus = Invoke-Git -Args @('status', '--porcelain') -CaptureOutput
+      if (-not (Confirm-YesNo -Prompt 'Commit these post-release task changes on main?' -DefaultNo)) {
+        Write-Warning 'Post-release task changes remain staged and uncommitted on main. Review and commit them, then push and propagate them to dev separately.'
+        return
+      }
+      if ((Invoke-Git -Args @('branch', '--show-current') -CaptureOutput) -ne 'main' -or
+          (Invoke-Git -Args @('rev-parse', 'HEAD^{commit}') -CaptureOutput) -ne $releaseHead -or
+          (Invoke-Git -Args @('write-tree') -CaptureOutput) -ne $reviewedTree -or
+          (Invoke-Git -Args @('status', '--porcelain') -CaptureOutput) -cne $reviewedStatus -or
+          -not [string]::IsNullOrWhiteSpace((Invoke-Git -Args @('diff', '--binary', '--no-ext-diff') -CaptureOutput)) -or
+          -not [string]::IsNullOrWhiteSpace((Invoke-Git -Args @('ls-files', '--others', '--exclude-standard') -CaptureOutput))) {
+        throw 'Repository changed during post-release task review. No post-release commit was made; review the staged and unstaged changes.'
+      }
+      try {
+        Invoke-Git -Args @('commit', '-m', "docs: record deployment for release $tagName")
+      }
+      catch {
+        Write-Warning 'The post-release commit failed. Review the repository state before committing, pushing, and propagating the task changes.'
+        throw
+      }
+      $taskCommit = Invoke-Git -Args @('rev-parse', 'HEAD^{commit}') -CaptureOutput
+      if ((Invoke-Git -Args @('rev-parse', 'HEAD^{tree}') -CaptureOutput) -ne $reviewedTree) {
+        throw 'The post-release commit differs from the reviewed changes. Inspect the local commit before pushing or syncing.'
+      }
+      if (-not (Confirm-YesNo -Prompt 'Push the post-release task commit to main? This may trigger a production deployment.' -DefaultNo)) {
+        Write-Warning 'The post-release task commit remains local. Push it to main and propagate it to dev separately.'
+        return
+      }
+      try {
+        if ((Invoke-Git -Args @('branch', '--show-current') -CaptureOutput) -ne 'main' -or
+            (Invoke-Git -Args @('rev-parse', 'HEAD^{commit}') -CaptureOutput) -ne $taskCommit -or
+            -not [string]::IsNullOrWhiteSpace((Invoke-Git -Args @('status', '--porcelain') -CaptureOutput))) {
+          throw 'Repository changed during post-release push approval.'
+        }
+        Invoke-Git -Args @('fetch', 'origin', 'main')
+        if ((Invoke-Git -Args @('rev-parse', 'origin/main^{commit}') -CaptureOutput) -ne $releaseHead) {
+          throw 'origin/main changed after the release; inspect the branches before pushing.'
+        }
+        Invoke-Git -Args @('push', 'origin', 'main')
+      }
+      catch {
+        Write-Warning 'The post-release task commit was not confirmed pushed. Inspect main and origin/main, then push and propagate the changes to dev.'
+        throw
+      }
+      Write-Host 'Post-release task commit pushed. The release tag remains unchanged.' -ForegroundColor Green
+      try {
+        Sync-ReleaseToDev -TagName $tagName
+      }
+      catch {
+        Write-Warning 'Post-release task changes were pushed to main but were not confirmed synced to dev. Inspect the sync state before retrying.'
+        throw
+      }
+    }
+    else {
+      Write-Warning 'Deployment was not confirmed; release candidates remain in place. Move them to Done after confirming deployment.'
     }
   }
 }

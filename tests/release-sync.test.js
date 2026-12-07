@@ -193,6 +193,133 @@ function Read-Host {
   assert.match(fs.readFileSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.one.md'), 'utf8'), /\[Two\]\(feature.two.md\)/);
   assert.equal(fs.readFileSync(path.join(fixture.repo, 'README.md'), 'utf8'), '[One](PM/f_done/feature.one.md)\n');
   assert.match(run('git', ['status', '--porcelain'], fixture.repo), /feature.one.md/);
+  assert.match(result.stdout, /remain staged and uncommitted/);
+});
+
+test('approved post-release task commit is pushed and synced without moving the release tag', t => {
+  const fixture = createRepo(t, false, true);
+  const candidate = path.join(fixture.repo, 'PM', 'e_release-candidate', 'feature.one.md');
+  fs.writeFileSync(candidate, '# One\nProduction deployment date: Pending deployment\n');
+  fs.writeFileSync(path.join(fixture.repo, 'README.md'), '[One](PM/e_release-candidate/feature.one.md)\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add candidate'], fixture.repo);
+  const worktree = path.join(path.dirname(fixture.repo), 'dev-worktree');
+  run('git', ['worktree', 'add', worktree, 'dev'], fixture.repo);
+  const quotedWorktree = worktree.replace(/'/g, "''");
+  const command = `
+function Set-Clipboard { param($Value) }
+$global:syncPrompts = 0
+function Read-Host {
+  param($Prompt)
+  if ($Prompt -match 'Create and merge a main-to-dev PR') {
+    $global:syncPrompts++
+    if ($global:syncPrompts -eq 1) { return 'n' }
+    return 'y'
+  }
+  if ($Prompt -match 'Approve this notice file|Has production deployment succeeded|Commit these post-release|Push the post-release') { return 'y' }
+  if ($Prompt -match 'Date of successful') { return '2026-01-01' }
+  return ''
+}
+function gh {
+  $global:LASTEXITCODE = 0
+  if ($args[1] -eq 'create') { return 'https://example.invalid/pr/1' }
+  if ($args[1] -eq 'merge') {
+    & git -C '${quotedWorktree}' merge --no-edit origin/main | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Test merge failed' }
+    & git -C '${quotedWorktree}' push origin dev | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Test push failed' }
+  }
+  if ($args[1] -eq 'view') { return 'MERGED' }
+}
+& .\\release.ps1
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: fixture.repo, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const tag = run('git', ['tag', '--list'], fixture.repo);
+  const releaseCommit = run('git', ['rev-parse', `${tag}^{commit}`], fixture.repo);
+  assert.equal(run('git', ['rev-parse', 'main^'], fixture.repo), releaseCommit);
+  assert.equal(run('git', ['rev-parse', 'origin/main'], fixture.repo), run('git', ['rev-parse', 'main'], fixture.repo));
+  run('git', ['merge-base', '--is-ancestor', 'main', 'origin/dev'], fixture.repo);
+  assert.equal(run('git', ['status', '--porcelain'], fixture.repo), '');
+  assert.match(fs.readFileSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.one.md'), 'utf8'), /Production deployment date: 2026-01-01/);
+  assert.equal(fs.readFileSync(path.join(fixture.repo, 'README.md'), 'utf8'), '[One](PM/f_done/feature.one.md)\n');
+});
+
+test('declining the post-release push leaves a local commit and reports the follow-up', t => {
+  const fixture = createRepo(t, false, true);
+  fs.writeFileSync(path.join(fixture.repo, 'PM', 'e_release-candidate', 'feature.one.md'), '# One\nProduction deployment date: Pending deployment\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add candidate'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) }
+function Read-Host {
+  param($Prompt)
+  if ($Prompt -match 'Approve this notice file|Has production deployment succeeded|Commit these post-release') { return 'y' }
+  if ($Prompt -match 'Date of successful') { return '2026-01-01' }
+  return ''
+}
+& .\\release.ps1
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: fixture.repo, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /post-release task commit remains local/i);
+  assert.equal(run('git', ['rev-parse', 'main^'], fixture.repo), run('git', ['rev-parse', 'origin/main'], fixture.repo));
+  assert.equal(run('git', ['status', '--porcelain'], fixture.repo), '');
+});
+
+test('post-release review rejects changes made while approval is pending', t => {
+  const fixture = createRepo(t, false, true);
+  fs.writeFileSync(path.join(fixture.repo, 'PM', 'e_release-candidate', 'feature.one.md'), '# One\nProduction deployment date: Pending deployment\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add candidate'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) }
+function Read-Host {
+  param($Prompt)
+  if ($Prompt -match 'Commit these post-release') {
+    Add-Content -LiteralPath 'PM\\f_done\\feature.one.md' -Value 'unreviewed'
+    return 'y'
+  }
+  if ($Prompt -match 'Approve this notice file|Has production deployment succeeded') { return 'y' }
+  if ($Prompt -match 'Date of successful') { return '2026-01-01' }
+  return ''
+}
+& .\\release.ps1
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: fixture.repo, encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /Repository changed during post-release task review/);
+  assert.equal(run('git', ['rev-parse', 'main'], fixture.repo), run('git', ['rev-parse', 'origin/main'], fixture.repo));
+  assert.match(fs.readFileSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.one.md'), 'utf8'), /unreviewed/);
+});
+
+test('a failed post-release sync reports that the task commit was pushed', t => {
+  const fixture = createRepo(t, false, true);
+  fs.writeFileSync(path.join(fixture.repo, 'PM', 'e_release-candidate', 'feature.one.md'), '# One\nProduction deployment date: Pending deployment\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add candidate'], fixture.repo);
+  const command = `
+function Set-Clipboard { param($Value) }
+$global:syncPrompts = 0
+function Read-Host {
+  param($Prompt)
+  if ($Prompt -match 'Create and merge a main-to-dev PR') {
+    $global:syncPrompts++
+    if ($global:syncPrompts -eq 1) { return 'n' }
+    return 'y'
+  }
+  if ($Prompt -match 'Approve this notice file|Has production deployment succeeded|Commit these post-release|Push the post-release') { return 'y' }
+  if ($Prompt -match 'Date of successful') { return '2026-01-01' }
+  return ''
+}
+function gh { $global:LASTEXITCODE = 1; return 'simulated PR failure' }
+& .\\release.ps1
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: fixture.repo, encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /pushed to main but were not confirmed synced to dev/i);
+  assert.equal(run('git', ['rev-parse', 'main'], fixture.repo), run('git', ['rev-parse', 'origin/main'], fixture.repo));
+  assert.equal(run('git', ['status', '--porcelain'], fixture.repo), '');
 });
 
 test('declining deployment confirmation leaves candidates in place', t => {
