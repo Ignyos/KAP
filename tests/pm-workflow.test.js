@@ -129,6 +129,108 @@ test('declined move changes no files', t => {
   assert.equal(fs.readFileSync(f.task, 'utf8'), before);
 });
 
+function backlogOnDev(t) {
+  const f = repository(t);
+  git(f, ['switch', 'dev']);
+  git(f, ['branch', '-d', 'feature/test']);
+  const backlog = path.join(f.root, 'PM', 'a_backlog', 'feature.test.md');
+  fs.renameSync(f.task, backlog);
+  fs.writeFileSync(backlog, '# Test\n\nWorking branch: Pending assignment\nProduction deployment date: Pending deployment\n');
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'prepare backlog task']);
+  return f;
+}
+
+test('moving an unassigned task from clean dev can create and assign a working branch', t => {
+  const f = backlogOnDev(t);
+  const result = invokeRepository(f, ['o', '2', '1', '3', 'y', 'y', '', 'y', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
+  assert.match(fs.readFileSync(f.task, 'utf8'), /Working branch: feature\/test/);
+  assert.match(git(f, ['status', '--short']), /feature\.test\.md/);
+});
+
+test('declining branch creation preserves the move on dev', t => {
+  const f = backlogOnDev(t);
+  const result = invokeRepository(f, ['o', '2', '1', '3', 'y', 'n', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(git(f, ['branch', '--show-current']), 'dev');
+  assert.match(fs.readFileSync(f.task, 'utf8'), /Working branch: Pending assignment/);
+});
+
+test('moving a task on dirty dev does not carry unrelated changes to a new branch', t => {
+  const f = backlogOnDev(t);
+  fs.writeFileSync(path.join(f.root, 'other.txt'), 'unrelated work');
+  const result = invokeRepository(f, ['o', '2', '1', '3', 'y', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(git(f, ['branch', '--show-current']), 'dev');
+  assert.match(result.stdout, /working tree already had changes/);
+  assert.match(fs.readFileSync(f.task, 'utf8'), /Working branch: Pending assignment/);
+  assert.equal(fs.readFileSync(path.join(f.root, 'other.txt'), 'utf8'), 'unrelated work');
+});
+
+test('Other can start a backlog task and create its working branch', t => {
+  const f = backlogOnDev(t);
+  const result = invokeRepository(f, ['o', '6', '1', 'y', 'y', '', 'y', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Start a task \(move to In progress/);
+  assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
+  assert.match(fs.readFileSync(f.task, 'utf8'), /Working branch: feature\/test/);
+});
+
+test('Other can create a branch for an unassigned task already in progress', t => {
+  const f = backlogOnDev(t);
+  const backlog = path.join(f.root, 'PM', 'a_backlog', 'feature.test.md');
+  fs.renameSync(backlog, f.task);
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'move task to in progress']);
+  const result = invokeRepository(f, ['o', '6', '1', 'y', '', 'y', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
+  assert.match(fs.readFileSync(f.task, 'utf8'), /Working branch: feature\/test/);
+});
+
+test('Other start task does not replace an assigned working branch', t => {
+  const f = repository(t);
+  git(f, ['switch', 'dev']);
+  const result = invokeRepository(f, ['o', '6', '1', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /already references 'feature\/test'/);
+  assert.equal(git(f, ['branch', '--show-current']), 'dev');
+  assert.equal(git(f, ['status', '--short']), '');
+});
+
+test('Other start task leaves a dirty working tree untouched', t => {
+  const f = backlogOnDev(t);
+  fs.writeFileSync(path.join(f.root, 'other.txt'), 'unrelated work');
+  const result = invokeRepository(f, ['o', '6', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Start a task from a clean dev working tree/);
+  assert.equal(git(f, ['branch', '--show-current']), 'dev');
+  assert.equal(fs.existsSync(f.task), false);
+  assert.equal(fs.readFileSync(path.join(f.root, 'other.txt'), 'utf8'), 'unrelated work');
+});
+
+test('Other offers the existing review and commit flow on dirty dev', t => {
+  const f = repository(t);
+  git(f, ['switch', 'dev']);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'dev work\n');
+  const result = invokeRepository(f, ['o', '7', '1', '', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Commit declined/);
+  assert.ok(fs.readFileSync(path.join(f.remote, 'prompt.txt'), 'utf8').includes(f.task));
+  assert.equal(git(f, ['diff', '--cached']), '');
+});
+
+test('Other offers the existing promotion flow on a clean working branch', t => {
+  const f = repository(t);
+  const result = invokeRepository(f, ['o', '5', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Promote working branch to dev for testing/);
+  assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
+  assert.equal(fs.existsSync(path.join(f.remote, 'gh.log')), false);
+});
+
 test('selecting a task does not move it and working branches have no publish actions', t => {
   const f = fixture(t);
   const result = invoke(f, ['1', '1', '0'], 'feature/unmatched');

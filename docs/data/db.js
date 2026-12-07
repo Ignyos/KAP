@@ -1,6 +1,6 @@
 (function () {
   var DATABASE_NAME = 'ignyos.kap';
-  var DATABASE_VERSION = 11;
+  var DATABASE_VERSION = 12;
 
   var state = {
     db: null,
