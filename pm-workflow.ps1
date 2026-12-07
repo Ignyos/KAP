@@ -391,9 +391,9 @@ function Invoke-PMWorkflow {
     elseif ($context.Branch -eq 'main') { 'Run production release (prepare files, commit, tag, push)' }
     elseif (-not $context.Branch) { 'Open task management and other actions' }
     else { 'Review promotion to dev through a PR (push, create, merge)' }
-    Write-Host "[Y] $yesDescription"
-    Write-Host '[N] Exit without taking action'
-    Write-Host '[O] Task management and other actions (including changing task status)'
+    Write-Host "[Y]es:   $yesDescription"
+    Write-Host '[N]o:    Exit without taking action'
+    Write-Host '[O]ther: Task management and other actions (including changing task status)'
     do {
       $answer = Read-Host 'Choose Y, N, or O'
       if ($answer -notmatch '^(y|yes|n|no|o|other)$') { Write-Warning 'Choose Yes, No, or Other explicitly.' }

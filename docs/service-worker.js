@@ -1,4 +1,4 @@
-var CACHE_NAME = 'kap-app-v2026-12-06-19-36-whats-new-scroll';
+var CACHE_NAME = 'kap-app-v2026-12-07-16-04-whats-new-scroll';
 var APP_SHELL = [
   './',
   './index.html',
@@ -106,8 +106,3 @@ self.addEventListener('fetch', function (event) {
     })
   );
 });
-
-
-
-
-

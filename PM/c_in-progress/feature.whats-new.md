@@ -57,8 +57,8 @@ Alert returning users to deliberately written announcements about new features w
   is excluded from backup exports.
 - The `docs/whats-new.json` file accepts `new-feature` records with
   unique UTC timestamp IDs in `YYYYMMDDHHmmss` form and plain-text titles and messages.
-  Unsupported types and invalid records are rejected. It currently contains a
-  temporary test notice; remove it before production.
+  Unsupported types and invalid records are rejected. It currently contains
+  temporary test notices; remove them before production.
 - The banner uses the blue theme, seamlessly repeats overflowing text after
   three seconds, and provides overflow navigation when reduced motion is requested.
 - The notice file is fetched from the network on app opening; offline notice
@@ -68,9 +68,11 @@ Alert returning users to deliberately written announcements about new features w
 - On 2026-12-07, 10 notice tests passed. An isolated browser check verified
   the loop boundary, reduced-motion navigation, and resizing from overflow to
   a fully visible notice.
-- `dev` contains an additional test notice without a title that is not present
-  on this working branch. Reconcile notice data and add required titles when
-  integrating the branch.
+- The merge from `dev` retains both temporary test notices with the required
+  titles and their existing IDs. Remove the notices before production.
+- Merge validation passed 46 of 47 notice, release-sync, and PM workflow tests.
+  One PM workflow test fails because `dev` changed its choice labels without
+  updating that test's expected text.
 - On 2026-12-06, the temporary notice text and ID were updated for testing.
   Its ID, `20261208235233`, is later than the current UTC time at commit
   preparation. Dismissing it can suppress notices with earlier IDs; review the
