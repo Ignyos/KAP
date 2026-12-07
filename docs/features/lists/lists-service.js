@@ -80,8 +80,8 @@
     return String((ingredient && ingredient.name) || '').trim().toLowerCase();
   }
 
-  async function requireListById(listId) {
-    var record = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.LIST_RECORDS, listId);
+  async function requireListById(listId, database) {
+    var record = await (database || window.KaPDB).readByKey(window.KaPStores.STORE_NAMES.LIST_RECORDS, listId);
     if (!record || record.type !== LIST_TYPE) {
       throw new Error('List not found.');
     }
@@ -89,8 +89,8 @@
     return record;
   }
 
-  async function requireItemById(itemId) {
-    var item = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.ITEMS, itemId);
+  async function requireItemById(itemId, database) {
+    var item = await (database || window.KaPDB).readByKey(window.KaPStores.STORE_NAMES.ITEMS, itemId);
     if (!item) {
       throw new Error('Item not found.');
     }
@@ -98,8 +98,8 @@
     return item;
   }
 
-  async function readJoinRecordsByListId(listId) {
-    return window.KaPDB.readAllFromIndex(
+  async function readJoinRecordsByListId(listId, database) {
+    return (database || window.KaPDB).readAllFromIndex(
       window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS,
       window.KaPStores.INDEX_NAMES.LIST_RECORD_ITEMS_BY_LIST_RECORD_ID,
       listId
@@ -392,24 +392,29 @@
     }).length;
   }
 
-  async function addItemToList(listId, itemId, name, quantity, description) {
-    await requireListById(listId);
+  async function addItemToList(listId, itemId, name, quantity, description, unitOfMeasureId, quantityText, database) {
+    var db = database || window.KaPDB;
+    await requireListById(listId, db);
     var safeName = window.KaPItemEntryRules.ensureValidItemEntryName(name);
 
-    var joinRecords = await readJoinRecordsByListId(listId);
+    var joinRecords = await readJoinRecordsByListId(listId, db);
     var existingByName = window.KaPItemEntryRules.findJoinRecordByName(joinRecords.filter(function (record) {
       return !isRecipeDerivedJoinRecord(record);
     }), safeName);
 
     if (existingByName) {
+      if (database) {
+        throw new Error('This item is already on this list.');
+      }
       existingByName.quantity = window.KaPItemEntryRules.incrementQuantity(existingByName.quantity);
       existingByName.quantityValue = existingByName.quantity;
-      await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existingByName);
+      existingByName.quantityText = String(existingByName.quantity);
+      await db.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existingByName);
       return existingByName;
     }
 
-    await requireItemById(itemId);
-    var normalizedQuantity = window.KaPItemEntryRules.normalizeOptionalIntegerQuantity(quantity);
+    await requireItemById(itemId, db);
+    var normalizedQuantity = window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(quantity);
     var joinRecord = {
       id: window.KaPIds.NewId(),
       listRecordId: listId,
@@ -417,10 +422,12 @@
       name: safeName,
       quantityValue: normalizedQuantity,
       quantity: normalizedQuantity,
+      quantityText: quantityText || null,
+      unitOfMeasureId: unitOfMeasureId || null,
       description: window.KaPItemEntryRules.normalizeDescription(description)
     };
 
-    await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
+    await db.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
     return joinRecord;
   }
 
@@ -432,8 +439,9 @@
     }
 
     existing.name = window.KaPItemEntryRules.ensureValidItemEntryName(name);
-    existing.quantity = window.KaPItemEntryRules.normalizeOptionalIntegerQuantity(quantity);
+    existing.quantity = window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(quantity);
     existing.quantityValue = existing.quantity;
+    existing.quantityText = quantity == null ? null : String(quantity);
     existing.description = window.KaPItemEntryRules.normalizeDescription(description);
 
     await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existing);
@@ -462,9 +470,9 @@
       current = 1;
     }
 
-    existing.quantity = Math.round((current + 0.5) * 1000) / 1000;
+    existing.quantity = current + 0.5;
     existing.quantityValue = existing.quantity;
-    existing.quantityText = formatNumericQuantityText(existing.quantity);
+    existing.quantityText = String(existing.quantity);
     await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existing);
     return existing;
   }
@@ -509,9 +517,9 @@
       current = 1;
     }
 
-    existing.quantity = Math.max(0.5, Math.round((current - 0.5) * 1000) / 1000);
+    existing.quantity = current > 0.5 ? current - 0.5 : current;
     existing.quantityValue = existing.quantity;
-    existing.quantityText = formatNumericQuantityText(existing.quantity);
+    existing.quantityText = String(existing.quantity);
     await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, existing);
     return existing;
   }

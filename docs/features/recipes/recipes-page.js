@@ -1850,61 +1850,25 @@
   }
 
   async function addRecipeItemWithDiscoveryModal(recipeRecord, detailItems, activeVersionId, isViewingLatestVersion) {
-    var baseOptions = buildRecipeIngredientModalOptions({
+    await window.KaPItemEditor.add({
       detailItems: detailItems,
       title: 'Add Ingredient',
-      confirmLabel: 'Add Item',
-      enableSuggestions: true
-    });
-    var result = await window.KaPUI.ShowDiscoveryItemModal(baseOptions);
-
-    if (result === null) {
-      return;
-    }
-
-    try {
-      var itemRecord = result.item;
-      if (!itemRecord || !itemRecord.id) {
-        itemRecord = await window.KaPItemDiscovery.resolveExactItem(result.name);
-        if (!itemRecord) {
-          itemRecord = await window.KaPItemsService.createItem(result.name, '');
+      editorTitle: 'Edit Ingredient',
+      currentContextLabel: 'recipe',
+      showOptionalField: true,
+      addToRecord: function (itemId, values, db) {
+        if (isViewingLatestVersion) {
+          return window.KaPRecipesService.addItemToRecipe(
+            recipeRecord.id, itemId, values.name, values.quantity, values.quantityText,
+            values.description, values.unitOfMeasureId, values.isOptional, db
+          );
         }
-      }
-
-      if (isViewingLatestVersion) {
-        await window.KaPRecipesService.addItemToRecipe(
-          recipeRecord.id,
-          itemRecord.id,
-          result.name,
-          result.quantity,
-          result.quantityText,
-          result.description,
-          result.unitOfMeasureId || null,
-          result.isOptional === true
-        );
-      } else {
-        await window.KaPRecipesService.addItemToVersion(
-          recipeRecord.id,
-          activeVersionId,
-          itemRecord.id,
-          result.name,
-          result.quantity,
-          result.quantityText,
-          result.description,
-          result.unitOfMeasureId || null,
-          result.isOptional === true
+        return window.KaPRecipesService.addItemToVersion(
+          recipeRecord.id, activeVersionId, itemId, values.name, values.quantity, values.quantityText,
+          values.description, values.unitOfMeasureId, values.isOptional, db
         );
       }
-
-      await window.KaPItemsService.setItemCategory(
-        itemRecord.id,
-        result.categoryId || '',
-        result.categoryName || '',
-        result.name
-      );
-    } catch (error) {
-      await showError(error.message || 'Unable to add ingredient.');
-    }
+    });
   }
 
   async function editRecipeItemWithPrompt(recipeRecord, detailItem) {

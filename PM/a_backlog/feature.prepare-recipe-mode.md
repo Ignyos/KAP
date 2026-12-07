@@ -1,4 +1,7 @@
-# Prepare Recipe Mode Requirements
+# Prepare Recipe Mode
+
+Working branch: Pending assignment
+Production deployment date: Pending deployment
 
 ## Purpose
 Define requirements for a future Prepare Recipe Mode that reduces back-and-forth between ingredients and instructions by presenting a step-focused cooking workflow.
@@ -84,7 +87,7 @@ Define requirements for a future Prepare Recipe Mode that reduces back-and-forth
   - No ingredients section?
   - A placeholder such as `No step-specific ingredients`?
   - A fallback to broader recipe ingredients?
-- Should the user have optional access to the full ingredient list while in Prepare Recipe Mode, or should v1 remain strictly step-focused?
+- Should the user have optional access to the full ingredient list while in Prepare Recipe Mode, or should v1 remain strictly step-focused? This question conflicts with the confirmed full-ingredients accordion above and needs reconciliation.
 - What timer lifecycle behavior is required after Start in v1:
   - Should countdown continue while the user opens other step accordions?
   - Should countdown continue if the timed step becomes collapsed?

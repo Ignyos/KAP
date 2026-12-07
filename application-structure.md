@@ -6,7 +6,7 @@
 - Last updated: 2026-04-05
 - Purpose: Outline a vanilla JavaScript application structure for implementation planning
 
-## Confirmed Constraints (From requirements.md)
+## Constraints Recorded During Initial Planning
 
 - Hosting target: GitHub Pages (static site)
 - Runtime: Browser

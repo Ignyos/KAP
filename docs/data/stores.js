@@ -9,7 +9,9 @@
     TAGS: 'tags',
     RECIPE_TAG_MAP: 'recipeTagMap',
     UNIT_OF_MEASURES: 'unitOfMeasures',
-    SYNC_TOMBSTONES: 'syncTombstones'
+    ITEM_PRICE_HISTORY: 'itemPriceHistory',
+    SYNC_TOMBSTONES: 'syncTombstones',
+    METADATA: 'metadata'
   };
 
   var INDEX_NAMES = {
@@ -30,6 +32,7 @@
     UNIT_OF_MEASURES_BY_NAME: 'by_name',
     UNIT_OF_MEASURES_BY_GROUP: 'by_group',
     UNIT_OF_MEASURES_BY_ACTIVE: 'by_active',
+    ITEM_PRICE_HISTORY_BY_ITEM_ID: 'by_item_id',
     SYNC_TOMBSTONES_BY_STORE: 'by_store_name',
     SYNC_TOMBSTONES_BY_RECORD_KEY: 'by_store_and_record'
   };
@@ -119,9 +122,17 @@
     ensureIndex(unitOfMeasuresStore, INDEX_NAMES.UNIT_OF_MEASURES_BY_GROUP, 'group', { unique: false });
     ensureIndex(unitOfMeasuresStore, INDEX_NAMES.UNIT_OF_MEASURES_BY_ACTIVE, 'isActive', { unique: false });
 
+    var priceHistoryStore = ensureStore(db, transaction, STORE_NAMES.ITEM_PRICE_HISTORY, { keyPath: 'id' });
+    ensureIndex(priceHistoryStore, INDEX_NAMES.ITEM_PRICE_HISTORY_BY_ITEM_ID, 'itemId', { unique: false });
+
     var syncTombstonesStore = ensureStore(db, transaction, STORE_NAMES.SYNC_TOMBSTONES, { keyPath: 'id' });
     ensureIndex(syncTombstonesStore, INDEX_NAMES.SYNC_TOMBSTONES_BY_STORE, 'storeName', { unique: false });
     ensureIndex(syncTombstonesStore, INDEX_NAMES.SYNC_TOMBSTONES_BY_RECORD_KEY, ['storeName', 'recordId'], { unique: true });
+
+    var metadataStore = ensureStore(db, transaction, STORE_NAMES.METADATA, { keyPath: 'id' });
+    if (oldVersion < 12) {
+      metadataStore.put({ id: 'whats-new', isNewVisitor: oldVersion === 0, lastDismissedId: null });
+    }
 
     if (oldVersion < 6) {
       var existingTagsByName = {};

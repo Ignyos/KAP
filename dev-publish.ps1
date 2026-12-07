@@ -9,6 +9,64 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Update-AssetVersionReferences {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$RootPath,
+    [Parameter(Mandatory = $true)]
+    [string]$Version
+  )
+
+  $indexFiles = Get-ChildItem -Path $RootPath -Recurse -File -Filter 'index.html'
+  if (-not $indexFiles) {
+    return
+  }
+
+  $pattern = '(?<attr>\b(?:src|href))="(?<path>[^"]+\.(?:css|js))(?:\?v=[^"]*)?"'
+  foreach ($file in $indexFiles) {
+    $originalContent = Get-Content -LiteralPath $file.FullName -Raw
+    $updatedContent = [regex]::Replace(
+      $originalContent,
+      $pattern,
+      {
+        param($match)
+        $attr = $match.Groups['attr'].Value
+        $path = $match.Groups['path'].Value
+        return ('{0}="{1}?v={2}"' -f $attr, $path, $Version)
+      }
+    )
+
+    if ($updatedContent -ne $originalContent) {
+      Set-Content -LiteralPath $file.FullName -Value $updatedContent -Encoding utf8
+    }
+  }
+}
+
+function Update-ServiceWorkerCacheName {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$RootPath,
+    [Parameter(Mandatory = $true)]
+    [string]$Version
+  )
+
+  $serviceWorkerPath = Join-Path $RootPath 'docs\service-worker.js'
+  if (-not (Test-Path -LiteralPath $serviceWorkerPath)) {
+    return
+  }
+
+  $content = Get-Content -LiteralPath $serviceWorkerPath -Raw
+  $updated = [regex]::Replace(
+    $content,
+    "var CACHE_NAME = 'kap-app-v[^']+';",
+    "var CACHE_NAME = 'kap-app-v$Version';"
+  )
+
+  if ($updated -ne $content) {
+    Set-Content -LiteralPath $serviceWorkerPath -Value $updated -Encoding utf8
+  }
+}
+
 function Invoke-Git {
   param(
     [Parameter(Mandatory = $true)]
@@ -52,6 +110,10 @@ try {
       throw 'Build failed.'
     }
   }
+
+  $versionStamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd-HH-mm')
+  Update-AssetVersionReferences -RootPath $scriptDir -Version $versionStamp
+  Update-ServiceWorkerCacheName -RootPath $scriptDir -Version $versionStamp
 
   Invoke-Git -Args @('add', '-A')
 
