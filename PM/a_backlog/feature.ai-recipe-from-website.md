@@ -9,15 +9,43 @@ Allow users to use AI to create a recipe from a website.
 ## Requirements
 - Add an option to the add recipe workflow to generate a recipe from a website using AI.
 - Start with Google Gemini, using the provider to retrieve the website.
+- First establish whether the feature works in development; defer the security risk assessment until closer to production.
+- Choose one Gemini model after testing URL-context support, extraction quality, availability, and cost.
+- Send Gemini the website URL, the expected JSON response shape, and the existing tag list; do not send other existing local KAP data.
+- Request ingredient quantities, units, descriptions, and optional status; prep, cook, and additional time; servings; yield; and instruction timers when available.
+- Base the JSON response on the recipe name; ingredients with name, quantity value and text, unit, description, and optional status; ordered instructions with text and optional timer in seconds; recipe times in minutes, servings, yield; and tag names. Represent missing optional values as null or empty.
+- Check Gemini's retrieval metadata when available rather than relying only on generated text.
+- Instruct Gemini to extract details from the page, leave unavailable values empty rather than inventing them, and report when it cannot retrieve or identify a recipe. It may suggest tags based on the recipe.
+- Validate the response before creating records.
+- Allow Gemini to suggest new tags as well as use existing tags.
+- Automatically apply suggested existing tags and create and apply suggested new tags.
+- Match suggested tags to existing tags by case-insensitive exact name; ask the user to choose if multiple tags match.
+- Generate record IDs in KAP after receiving the response rather than asking Gemini to provide them.
 - The user supplies their own Gemini API key.
 - Offer optional encrypted storage of the API key in IndexedDB, protected by a user-entered password.
 - Keep the decrypted API key in memory for the session after unlocking, without retaining the password, and provide an explicit Lock option.
+- Lock the key when the app or tab closes; do not automatically lock it for inactivity.
+- Allow a key to be used for one session without saving it, and allow a saved key to be replaced or removed.
+- If the storage password is forgotten, allow the user to remove the encrypted key and enter their API key again.
+- Provide Gemini settings for key setup, locking, replacement, and removal. When recipe creation starts without an unlocked key, prompt for a one-session key or to unlock a saved key, with a link to setup guidance.
 - Help users set up their API key and understand that Gemini usage is separate from the free KAP application and may incur provider charges.
+- Explain the privacy implications during setup and keep the guidance available afterward.
+- Explain that the website URL and existing tag list are sent to Google.
+- Provide in-app guidance linking to Google's API-key setup and pricing information, including its free tier, possible charges, and tier-dependent data terms.
+- Show actionable errors without displaying the API key.
+- Save the generated recipe in IndexedDB without a review step; users can edit it afterward using the existing recipe workflow.
+- Save the source URL in the recipe description.
+- If the website cannot be retrieved, show an error and let the user retry or cancel rather than creating a recipe.
+- If required recipe data is missing or invalid, show an error and create nothing.
+- Require a recipe name, at least one ingredient, and at least one instruction before creating the recipe.
+- Before saving, alert the user to missing ingredient quantities or units and allow them to supply the missing information, skip individual entries, or skip all. Quantities and units are optional.
+- Match generated ingredient names to existing items case-insensitively; create a new item when no exact match exists.
+- Match generated units to existing unit names or abbreviations; create a unit when there is no match.
+- Ask the user to supply or confirm the details of an unfamiliar unit before creating it.
+- If an ingredient or unit matches multiple local records, ask the user to choose the correct record or cancel.
 
 ## Open Questions
-- Which Gemini model should be used?
-- How should the user provide and manage their API key and unlock it?
-- How should browser API access and the security risks of client-side key handling be assessed?
-- How should Gemini retrieve the website, and what information should be sent to Google?
-- How should the user review and edit the generated recipe before saving?
-- How should setup guidance, errors, privacy, and provider costs be presented?
+- Which Gemini model meets the testing criteria?
+- Can Gemini API access work from the browser in development?
+- How should the security risks of client-side key handling be assessed before production?
+- What exact JSON response shape should Gemini return, and how should its data be mapped to KAP records?
