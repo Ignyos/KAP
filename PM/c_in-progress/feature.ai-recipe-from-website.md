@@ -1,6 +1,6 @@
 # AI Recipe from Website
 
-Working branch: Pending assignment
+Working branch: feature/ai-recipe-from-website
 Production deployment date: Pending deployment
 
 ## Purpose
