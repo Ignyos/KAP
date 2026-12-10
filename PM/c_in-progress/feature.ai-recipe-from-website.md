@@ -1,13 +1,13 @@
-# AI Recipe from Website
+# Save a Recipe from a Website for Personal Use
 
 Working branch: feature/ai-recipe-from-website
 Production deployment date: Pending deployment
 
 ## Purpose
-Allow users to use AI to create a recipe from a website.
+Allow users to save a recipe from a website for personal use, using AI to extract the recipe details and retaining the source URL.
 
 ## Requirements
-- Add an option to the add recipe workflow to generate a recipe from a website using AI.
+- Add an option to the add recipe workflow to save a recipe from a website for personal use, using AI to extract its details.
 - Start with Google Gemini, using the provider to retrieve the website.
 - First establish whether the feature works in development; defer the security risk assessment until closer to production.
 - Choose one Gemini model after testing URL-context support, extraction quality, availability, and cost.
@@ -61,10 +61,17 @@ KAP remains a static interface: the user's browser sends requests directly to Go
 - The two failed tests returned `URL_RETRIEVAL_STATUS_ERROR`, which did not identify a cause. Both pages were accessible through a separate web-fetch tool; this does not establish that Gemini can access them.
 - [Allrecipes](https://www.allrecipes.com/robots.txt) and [Martha Stewart](https://www.marthastewart.com/robots.txt) publish crawler restrictions, including restrictions for `Google-Extended` and `Google-CloudVertexBot`, and state restrictions on automated AI-related use. It is not confirmed whether these restrictions caused Gemini's errors.
 - Site access and permissions need to be respected; do not attempt to bypass restrictions. Google's [URL context documentation](https://ai.google.dev/gemini-api/docs/url-context) also notes that pages must be publicly accessible and paywalled content is unsupported.
+- `Google-Extended` controls certain downstream training and grounding uses; it is not a separate crawler. `Google-CloudVertexBot` concerns site-owner-requested Vertex AI crawls. These entries alone do not establish how Gemini's URL context handled the failed requests.
+
+## Site Restrictions and Retrieval Failures
+- Let Google handle retrieval; do not add a KAP scraper or proxy to work around retrieval failures or site restrictions.
+- On retrieval failure, create nothing and explain: "Google couldn't retrieve this page. The reason wasn't provided; site restrictions or availability may be involved." Offer another URL or cancellation without claiming that robots.txt caused the failure.
+- Do not deliberately import from sites with known restrictions on this automated use unless permission is obtained. Successful retrieval alone does not establish permission.
+- Do not build a browser-side robots.txt checker initially: cross-origin access can prevent reading it, and interpreting Google-specific rules would not reliably establish permission or explain failures.
+- Accept that some sites will not be supported rather than attempting to bypass their restrictions.
 
 ## Open Questions
 - Which Gemini model meets the testing criteria?
 - Can Gemini API access work from the deployed application origin?
 - How should the security risks of client-side key handling be assessed before production?
 - What exact JSON response shape should Gemini return, and how should its data be mapped to KAP records?
-- How should site permissions and retrieval failures be communicated to users?
