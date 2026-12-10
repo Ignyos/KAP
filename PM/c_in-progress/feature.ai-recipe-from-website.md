@@ -44,8 +44,13 @@ Allow users to use AI to create a recipe from a website.
 - Ask the user to supply or confirm the details of an unfamiliar unit before creating it.
 - If an ingredient or unit matches multiple local records, ask the user to choose the correct record or cancel.
 
+## Development Feasibility
+- A local browser test called Gemini 3.5 Flash-Lite directly using a user-supplied key and URL context. The API returned responses, confirming browser access from localhost for this test.
+- Gemini reported successful retrieval for two tested pages and retrieval errors for two others. One successful page was identified as a recipe; the other was not. The cause of the retrieval errors is unknown.
+- The test returned summary counts only; recipe extraction quality and browser access from the deployed application remain unverified. No model has been selected for the feature.
+
 ## Open Questions
 - Which Gemini model meets the testing criteria?
-- Can Gemini API access work from the browser in development?
+- Can Gemini API access work from the deployed application origin?
 - How should the security risks of client-side key handling be assessed before production?
 - What exact JSON response shape should Gemini return, and how should its data be mapped to KAP records?

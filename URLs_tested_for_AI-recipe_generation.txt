@@ -1,0 +1,142 @@
+## URL: 
+https://www.allrecipes.com/recipe/16346/maries-easy-slow-cooker-pot-roast/
+
+## RESULT: 
+Retrieval was not confirmed. Inspect the status below.
+{
+  "retrievalStatuses": [
+    "URL_RETRIEVAL_STATUS_ERROR",
+    "URL_RETRIEVAL_STATUS_ERROR"
+  ],
+  "summary": {
+    "hasRecipe": null,
+    "ingredientCount": null,
+    "instructionCount": null
+  },
+  "usage": {
+    "promptTokenCount": 72,
+    "candidatesTokenCount": 96,
+    "totalTokenCount": 809,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 72
+      }
+    ],
+    "toolUsePromptTokenCount": 641,
+    "toolUsePromptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 641
+      }
+    ],
+    "serviceTier": "standard"
+  }
+}
+
+## URL: 
+https://www.marthastewart.com/313619/slow-cooker-pot-roast
+
+## RESULT:
+Retrieval was not confirmed. Inspect the status below.
+
+{
+  "retrievalStatuses": [
+    "URL_RETRIEVAL_STATUS_ERROR"
+  ],
+  "summary": {
+    "hasRecipe": null,
+    "ingredientCount": null,
+    "instructionCount": null
+  },
+  "usage": {
+    "promptTokenCount": 69,
+    "candidatesTokenCount": 65,
+    "totalTokenCount": 368,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 69
+      }
+    ],
+    "toolUsePromptTokenCount": 234,
+    "toolUsePromptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 234
+      }
+    ],
+    "serviceTier": "standard"
+  }
+}
+
+## URL:
+https://cookingformysoul.com/slow-cooker-pot-roast/
+
+## RESULT:
+Google reported a successful retrieval. Verify the summary against the source.
+
+{
+  "retrievalStatuses": [
+    "URL_RETRIEVAL_STATUS_SUCCESS"
+  ],
+  "summary": {
+    "hasRecipe": true,
+    "ingredientCount": 16,
+    "instructionCount": 6
+  },
+  "usage": {
+    "promptTokenCount": 59,
+    "candidatesTokenCount": 59,
+    "totalTokenCount": 6332,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 59
+      }
+    ],
+    "toolUsePromptTokenCount": 6214,
+    "toolUsePromptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 6214
+      }
+    ],
+    "serviceTier": "standard"
+  }
+}
+
+## URL:
+https://www.tasteofhome.com/collection/ree-drummond-loves-to-make-these-slow-cooker-meals/
+
+## RESULT:
+Google reported a successful retrieval. Verify the summary against the source.
+{
+  "retrievalStatuses": [
+    "URL_RETRIEVAL_STATUS_SUCCESS"
+  ],
+  "summary": {
+    "hasRecipe": false,
+    "ingredientCount": null,
+    "instructionCount": null
+  },
+  "usage": {
+    "promptTokenCount": 73,
+    "candidatesTokenCount": 70,
+    "totalTokenCount": 3744,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 73
+      }
+    ],
+    "toolUsePromptTokenCount": 3601,
+    "toolUsePromptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 3601
+      }
+    ],
+    "serviceTier": "standard"
+  }
+}
