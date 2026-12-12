@@ -17,7 +17,7 @@ The recipe use case is saving a recipe from a website for personal use while cre
 
 ## Prompt and Draft Discussion
 - A standard KAP-generated prompt was discussed to request consistent AI behavior and a consistent response format. How users obtain and use such a prompt with an external AI tool remains open.
-- The [native Gemini task](../c_in-progress/feature.ai-recipe-from-website.md) contains a proposed ID-free JSON response shape, local mapping, and extraction test. These are possible starting points, not a confirmed contract for this import.
+- The [native Gemini task](../d_in-review/feature.ai-recipe-from-website.md) contains a proposed ID-free JSON response shape, local mapping, and extraction test. These are possible starting points, not a confirmed contract for this import.
 - The proposed extraction behavior is to use the recipe's ingredient list rather than duplicate mentions in the instructions or surrounding text. Genuinely separate ingredient-list entries should not be silently combined; their representation and handling remain open.
 - The proposed extraction test would inspect and validate complete responses without saving records, using an authorized public page or an original published test recipe. Full recipe extraction has not yet been validated.
 
