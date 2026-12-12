@@ -4,7 +4,13 @@ Working branch: feature/ai-recipe-from-website
 Production deployment date: Pending deployment
 
 ## Purpose
-Allow users to save a recipe from a website for personal use, using AI to extract the recipe details and retaining the source URL.
+Allow users to save a recipe from a website for personal use, using AI to extract the recipe details and retaining the source URL. Support a recipe draft produced by an external AI tool as well as the previously scoped Gemini integration.
+
+## AI-Friendly Import Direction
+- Define a recipe draft file that an external AI tool can produce and KAP's recipe Import can recognize, validate, and convert to local records.
+- Do not require the AI tool to supply KAP record IDs; KAP handles record identity and validation locally.
+- Consider ID-free imports for other future uses, such as receipt prices, separately; their scope and formats are not defined.
+- How the draft import relates to the existing `.kap` format and its review flow, and whether native Gemini should use the same draft, remain open.
 
 ## Requirements
 - Add an option to the add recipe workflow to save a recipe from a website for personal use, using AI to extract its details.
@@ -133,3 +139,5 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - How should the security risks of client-side key handling be assessed before production?
 - What exact JSON response shape should Gemini return, and how should its data be mapped to KAP records?
 - How should repeated ingredient names within one source recipe be represented?
+- How should the AI-friendly draft be identified and reviewed in the existing recipe Import workflow?
+- Should the native Gemini workflow use the same draft format, and how should the two workflows be sequenced?
