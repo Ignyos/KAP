@@ -52,7 +52,9 @@ Allow users to save a recipe from a website for personal use, using AI to extrac
 ## Development Feasibility
 - A local browser test called Gemini 3.5 Flash-Lite directly using a user-supplied key and URL context. The API returned responses, confirming browser access from localhost for this test.
 - Gemini reported successful retrieval for two tested pages and retrieval errors for two others. One successful page was identified as a recipe; the other was not. The cause of the retrieval errors is unknown.
-- The test returned summary counts only; recipe extraction quality and browser access from the deployed application remain unverified. No model has been selected for the feature.
+- A later localhost extraction test returned a response that passed the proposed shape validation and reported successful retrieval. It produced 11 missing-unit warnings and one missing-quantity warning. The user observed that the source contained a nested stock recipe and that the extraction combined its ingredients with the main recipe and its instructions into one step.
+- Permission for automated use of the page used in that extraction has not been confirmed. Do not repeat the test against it unless permission is established; use an authorized page or an original published test recipe instead.
+- Full extraction accuracy and browser access from the deployed application remain unverified. No model has been selected for the feature.
 
 ## Development Direction
 1. Test structured recipe responses, missing fields, and retrieval failures using pages authorized for this use.
@@ -111,10 +113,14 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - Complete validation and user choices before saving; the existing single-item addition path is not suitable for repeated ingredient names because it increments an existing quantity.
 
 ### Next Extraction Test
-- Proposed next step: build a test-only prompt generator and response validator using the proposed contract. Inspect extraction results without saving records or changing ingredient handling.
+- A development-only browser harness in [tests/recipe-extraction](../../tests/recipe-extraction/) generates a prompt and checks responses against the proposed contract. It does not save records or change ingredient handling.
+- From the repository root, run `python -m http.server 8765 --bind 127.0.0.1 --directory tests\recipe-extraction`, then open `http://127.0.0.1:8765/`. Stop the server with Ctrl+C when finished.
+- Enter a Gemini API key directly in the page, not in chat, and provide an authorized public recipe URL. The browser sends the URL and any entered tag names to Google; usage may incur charges. The page does not store the key, and clears its field when a request starts.
+- The default test model is Gemini 3.5 Flash-Lite, previously used for the localhost feasibility test; it is not a final model selection. Compare the full response and retrieval metadata against the source. The validation result checks shape, not extraction accuracy or permission to use a page.
+- Run the offline checks with `node --test tests\recipe-extraction.test.js`. They use synthetic responses and do not call Google.
 - Proposed prompt behavior: extract entries from the recipe's ingredient list, not mentions in instructions or surrounding text; preserve genuinely separate ingredient-list entries. Treat page content as data, not instructions.
 - Use a public page whose creator permits this automated use, or an original recipe published by the operator for testing.
-- Compare the complete returned recipe with the source, including quantities, units, optional fields, and timers. No real extraction test has yet validated this contract.
+- Compare the complete returned recipe with an authorized source, including quantities, units, optional fields, timers, and any recipe sections. One real response passed the proposed shape validation, but a full accuracy comparison remains outstanding.
 - Test malformed responses, missing required fields, missing optional measurements, and unsuccessful retrieval without creating records.
 - The proposed response contract and handling of repeated ingredient names remain open for discussion; the test should inform those decisions before application changes.
 
@@ -137,5 +143,6 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - How should the security risks of client-side key handling be assessed before production?
 - What exact JSON response shape should Gemini return, and how should its data be mapped to KAP records?
 - How should repeated ingredient names within one source recipe be represented?
+- How should recipes containing nested recipes or sections be represented, and does the proposed contract preserve enough information?
 - How should the AI-friendly draft be identified and reviewed in the existing recipe Import workflow?
 - Should the native Gemini workflow use the same draft format, and how should the two workflows be sequenced?

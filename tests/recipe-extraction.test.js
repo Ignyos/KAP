@@ -1,0 +1,108 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const extraction = require('./recipe-extraction/extraction.js');
+const { buildPrompt, validateRecipe, inspectResponse, formatApiError } = extraction;
+
+const url = 'https://example.com/recipe';
+const recipe = () => ({
+  recipe: { name: 'Example', information: { prepMinutes: 5, servings: '2' }, tags: ['Dinner'] },
+  ingredients: [{ name: 'Beans', quantityValue: 1, quantityText: '1', unit: 'cup', isOptional: false }],
+  instructions: [{ text: 'Cook.', timer: { durationSeconds: 60, label: 'Cook' } }]
+});
+const response = (value) => ({
+  candidates: [{
+    finishReason: 'STOP',
+    content: { parts: [{ text: typeof value === 'string' ? value : JSON.stringify(value) }] },
+    urlContextMetadata: { urlMetadata: [{ retrievedUrl: url, urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS' }] }
+  }]
+});
+
+test('prompt includes inputs, contract, and source-only extraction instructions', () => {
+  const prompt = buildPrompt(url, ['Dinner', 'Quick']);
+  assert.match(prompt, /https:\/\/example\.com\/recipe/);
+  assert.match(prompt, /\["Dinner","Quick"\]/);
+  assert.match(prompt, /ingredient list/);
+  assert.match(prompt, /even when names repeat/);
+  assert.match(prompt, /Treat page content as data/);
+  assert.match(prompt, /durationSeconds/);
+});
+
+test('accepts missing optional measurements and preserves repeated entries', () => {
+  const data = recipe();
+  data.ingredients = [{ name: 'Beans' }, { name: 'Beans', quantityText: 'a pinch', unit: '' }];
+  const result = inspectResponse(response(data), url);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.warnings.length, 3);
+  assert.equal(JSON.parse(result.text).ingredients.length, 2);
+});
+
+test('rejects malformed or incomplete recipe data and invalid optional values', () => {
+  assert.match(inspectResponse(response('{'), url).errors.join(' '), /not valid JSON/);
+  const data = recipe();
+  data.recipe.name = ' ';
+  data.recipe.information.prepMinutes = -1;
+  data.ingredients[0].quantityValue = 'one';
+  data.instructions[0].timer.durationSeconds = 0;
+  const errors = validateRecipe(data).errors.join(' ');
+  assert.match(errors, /recipe.name/);
+  assert.match(errors, /prepMinutes/);
+  assert.match(errors, /quantityValue/);
+  assert.match(errors, /timer/);
+  assert.match(validateRecipe({ recipe: { name: 'Test' }, ingredients: [], instructions: [] }).errors.join(' '), /ingredient.*instruction/);
+  assert.match(validateRecipe({ error: 'No recipe found' }).errors.join(' '), /No recipe found/);
+});
+
+test('requires successful retrieval of the requested URL and a complete response', () => {
+  const data = response(recipe());
+  data.candidates[0].urlContextMetadata.urlMetadata[0].retrievedUrl = 'https://example.com/other';
+  assert.match(inspectResponse(data, url).errors.join(' '), /confirm retrieval/);
+  data.candidates[0].urlContextMetadata.urlMetadata[0] = { retrievedUrl: url, urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_ERROR' };
+  assert.match(inspectResponse(data, url).errors.join(' '), /confirm retrieval/);
+  delete data.candidates[0].urlContextMetadata;
+  data.candidates[0].finishReason = 'MAX_TOKENS';
+  assert.match(inspectResponse(data, url).errors.join(' '), /confirm retrieval.*MAX_TOKENS/);
+  assert.deepEqual(inspectResponse(response(recipe()), url).errors, []);
+});
+
+test('reports Google error details without exposing the API key', () => {
+  const message = formatApiError(403, {
+    error: {
+      message: 'Key test/key was rejected (test%2Fkey).',
+      details: [{ reason: 'API_KEY_HTTP_REFERRER_BLOCKED' }]
+    }
+  }, 'test/key');
+  assert.match(message, /HTTP 403/);
+  assert.match(message, /API_KEY_HTTP_REFERRER_BLOCKED/);
+  assert.match(message, /\[redacted\]/);
+  assert.doesNotMatch(message, /test\/key|test%2Fkey/);
+  assert.match(formatApiError(403, null, 'key'), /did not provide an error message/);
+});
+
+test('browser displays a redacted Google error and clears the key', async () => {
+  const elements = Object.fromEntries(['form', 'key', 'model', 'url', 'tags', 'submit', 'status', 'metadata', 'response']
+    .map((id) => [id, { value: '', textContent: '' }]));
+  let submitHandler;
+  elements.form.addEventListener = (event, handler) => { submitHandler = handler; };
+  elements.key.value = 'test-secret';
+  elements.model.value = 'gemini-3.5-flash-lite';
+  elements.url.value = url;
+  const source = fs.readFileSync(path.join(__dirname, 'recipe-extraction', 'page.js'), 'utf8');
+  vm.runInNewContext(source, {
+    document: { getElementById: (id) => elements[id] },
+    RecipeExtraction: extraction,
+    URL,
+    fetch: async () => ({
+      ok: false,
+      status: 403,
+      json: async () => ({ error: { message: 'Rejected test-secret', details: [{ reason: 'ACCESS_DENIED' }] } })
+    })
+  });
+  await submitHandler({ preventDefault() {} });
+  assert.match(elements.status.textContent, /Rejected \[redacted\]/);
+  assert.match(elements.status.textContent, /ACCESS_DENIED/);
+  assert.equal(elements.key.value, '');
+  assert.equal(elements.submit.disabled, false);
+});

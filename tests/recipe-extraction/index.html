@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recipe extraction test</title>
+  <style>
+    body { font: 16px system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+    label { display: block; margin-top: 1rem; font-weight: bold; }
+    input, textarea { box-sizing: border-box; width: 100%; padding: .5rem; font: inherit; }
+    button { margin-top: 1rem; padding: .5rem 1rem; font: inherit; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #eee; padding: 1rem; }
+  </style>
+  <script src="extraction.js" defer></script>
+  <script src="page.js" defer></script>
+</head>
+<body>
+  <h1>Recipe extraction test</h1>
+  <p>Development only. No recipe is saved. Use an original public recipe or a page whose creator permits this automated use; do not bypass restrictions.</p>
+  <p>Your browser sends the URL and listed tags to Google. Gemini usage may incur charges and is subject to Google's terms. The key is not stored by this page. Do not share it in chat.</p>
+  <form id="form">
+    <label for="key">Gemini API key</label>
+    <input id="key" type="password" autocomplete="off" required>
+    <label for="model">Model ID (URL-context capable)</label>
+    <input id="model" value="gemini-3.5-flash-lite" required>
+    <label for="url">Authorized public recipe URL</label>
+    <input id="url" type="url" required>
+    <label for="tags">Existing tag names, one per line (optional)</label>
+    <textarea id="tags" rows="3"></textarea>
+    <button id="submit" type="submit">Run extraction</button>
+  </form>
+  <h2>Status and validation</h2>
+  <pre id="status" role="status">No request sent.</pre>
+  <h2>Retrieval metadata and usage</h2>
+  <pre id="metadata"></pre>
+  <h2>Complete model response</h2>
+  <pre id="response"></pre>
+</body>
+</html>
