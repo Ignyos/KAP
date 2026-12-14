@@ -97,7 +97,7 @@ test('home plus buttons preserve existing actions and route recipe choices', asy
   ]);
 });
 
-test('recipe choice dialog excludes AI outside test mode and returns the selected option', async () => {
+function recipeDialogHarness() {
   const parts = Object.fromEntries(
     ['modal-card', 'modal-title', 'modal-body', 'modal-cancel-button', 'modal-confirm-button']
       .map((name) => [`.${name}`, new Element('div')])
@@ -116,12 +116,26 @@ test('recipe choice dialog excludes AI outside test mode and returns the selecte
     fs.readFileSync(path.join(__dirname, '..', 'docs', 'ui', 'ui.js'), 'utf8'),
     { document, window, requestAnimationFrame() {} }
   );
-  const result = window.KaPUI.ShowRecipeAddModal({ includeAi: false });
-  const rows = parts['.modal-body'].children[0].children;
-  assert.deepEqual(rows.map((row) => row.children[0].value), ['new', 'import']);
-  const importRadio = rows[1].children[0];
-  importRadio.checked = true;
-  importRadio.listeners.change();
-  parts['.modal-confirm-button'].listeners.click();
-  assert.equal(await result, 'import');
+  return { window, parts };
+}
+
+test('recipe choice buttons immediately return their actions', async () => {
+  for (const [index, choice] of [[0, 'new'], [1, 'import'], [2, 'ai']]) {
+    const state = recipeDialogHarness();
+    const result = state.window.KaPUI.ShowRecipeAddModal({ includeAi: true });
+    const buttons = state.parts['.modal-body'].children[0].children;
+    assert.equal(buttons.length, 3);
+    assert.equal(buttons[index].tag, 'button');
+    assert.equal(state.parts['.modal-confirm-button'].style.display, 'none');
+    buttons[index].listeners.click();
+    assert.equal(await result, choice);
+  }
+});
+
+test('recipe choice dialog omits AI outside test mode and cancel returns no action', async () => {
+  const state = recipeDialogHarness();
+  const result = state.window.KaPUI.ShowRecipeAddModal({ includeAi: false });
+  assert.equal(state.parts['.modal-body'].children[0].children.length, 2);
+  state.parts['.modal-cancel-button'].listeners.click();
+  assert.equal(await result, null);
 });
