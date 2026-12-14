@@ -73,7 +73,14 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 
 KAP remains a static interface: the user's browser sends requests directly to Google using the user's key. KAP does not host the AI.
 
-For the planned UI test, `?kap-ai-test=1` on `localhost` or `127.0.0.1` selects a separate `ignyos.kap.ai-recipe-test` IndexedDB database and displays a banner. This isolates IndexedDB records, not localStorage or other browser state; use a separate browser profile or origin for the test. The AI recipe UI and record creation are not yet implemented.
+The development-only UI test is available behind `?kap-ai-test=1` on `localhost` or `127.0.0.1`. It selects a separate `ignyos.kap.ai-recipe-test` IndexedDB database and displays a banner. This isolates IndexedDB records, not localStorage or other browser state; use a separate browser profile or origin for the test.
+
+- From the repository root, run `python -m http.server 8766 --bind 127.0.0.1 --directory docs`, then open `http://127.0.0.1:8766/?kap-ai-test=1` in the isolated profile. Stop the server with Ctrl+C when finished.
+- Choose **+** in Recipes, then **Create with AI (test)**. Enter the key in the application, not in chat. It remains in the tab's memory until reload or closure and is not stored. The selected URL or entire file and existing tag names are sent directly to Google; provider terms and charges may apply.
+- Only use original or authorized sources. The file picker accepts TXT, PDF, JPG, JPEG, PNG, WEBP, and BMP; Word is excluded. The test limit is 14 MiB per file and 20 MB per encoded request. Plain-text ingestion testing remains deferred.
+- Choices and matching are completed before a single database transaction creates recipes and related records. If local items, units, or tags change during the workflow, the import is canceled and must be restarted.
+- Links navigate to separate recipes without changing grocery lists. They remain in recipe-version snapshots; a deleted target is shown as unavailable. The test stores an author and source on the recipe, but the existing individual recipe export does not preserve the test author, source-file information, or recipe links.
+- Automated checks use synthetic responses and a mocked provider, not a live Gemini request. Live testing of this UI with an authorized source remains pending.
 
 ## Proposed Response Contract
 Pending confirmation, use the following ID-free shape. The values illustrate types, not a recipe to import.
@@ -149,7 +156,7 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - Recipe and sub-recipe instructions may be omitted, null, or an empty array; any instructions supplied must be valid.
 - `author` is source-supported text or null; do not infer that a sub-recipe shares its parent's author. The harness warns when an author is unknown.
 - `parentIngredientIndex` is a zero-based index into the immediate parent's ingredients or null when the relationship is unclear. The harness validates the index and warns about unknown relationships; neither a valid index nor a successful validation proves accuracy.
-- The test prompt retains the parent ingredient and original parent instructions, and also extracts identifiable sub-recipe instructions separately. This can duplicate instruction content in the response; how to map it to saved recipes remains open.
+- The test prompt retains the parent ingredient and original parent instructions, and also extracts identifiable sub-recipe instructions separately. This can duplicate instruction content. The UI test asks which instruction set to keep when combining recipes; separate recipes retain their own instructions.
 - `quantityValue` is a number or null; `quantityText` preserves the source's quantity notation. `unit` is a source unit name or abbreviation, not a local ID.
 - Recipe durations are nonnegative integer minutes or null. Servings and yield are text. Tags are an array of names.
 - A timer is null or an object with positive integer `durationSeconds` and a text `label`. Instruction array order determines step numbers.
@@ -180,7 +187,7 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 
 ### Next Extraction Test
 - A development-only browser harness in [tests/recipe-extraction](../../tests/recipe-extraction/) generates a prompt and checks responses against the proposed contract. It does not save records or change ingredient handling.
-- From the repository root, run `python -m http.server 8765 --bind 127.0.0.1 --directory tests\recipe-extraction`, then open `http://127.0.0.1:8765/`. Stop the server with Ctrl+C when finished.
+- From the repository root, run `python -m http.server 8765 --bind 127.0.0.1`, then open `http://127.0.0.1:8765/tests/recipe-extraction/`. Stop the server with Ctrl+C when finished.
 - Enter a Gemini API key directly in the page, not in chat, and choose an authorized public recipe URL or an original or authorized local file. The browser sends the URL or entire file and any entered tag names to Google; usage may incur charges. The page does not store the key, and clears its field when a request starts.
 - The default test model is Gemini 3.5 Flash-Lite, previously used for the localhost feasibility test; it is not a final model selection. One real response using the revised author and nested-recipe shape passed validation, and the user reported that it appeared accurate. Continue comparing full responses and retrieval metadata against authorized sources. The validation result checks shape, not extraction accuracy or permission to use a page.
 - Run the offline checks with `node --test tests\recipe-extraction.test.js`. They use synthetic responses and do not call Google.

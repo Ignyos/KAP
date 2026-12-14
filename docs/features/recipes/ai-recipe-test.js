@@ -1,0 +1,445 @@
+(function () {
+  if (!window.KaPDB.isAiRecipeTest) {
+    return;
+  }
+
+  var names = window.KaPStores.STORE_NAMES;
+  var mimeTypes = {
+    txt: 'text/plain', pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+    png: 'image/png', webp: 'image/webp', bmp: 'image/bmp'
+  };
+  var cancelled = {};
+  var sessionKey = '';
+
+  function dialog(title, description, fields, confirmLabel) {
+    return new Promise(function (resolve) {
+      var overlay = document.getElementById('modal-template').content.firstElementChild.cloneNode(true);
+      var body = overlay.querySelector('.modal-body');
+      var confirm = overlay.querySelector('.modal-confirm-button');
+      var cancel = overlay.querySelector('.modal-cancel-button');
+      var controls = {};
+      var labels = {};
+      overlay.querySelector('.modal-title').textContent = title;
+      confirm.textContent = confirmLabel || 'Continue';
+      var message = document.createElement('p');
+      message.textContent = description;
+      body.appendChild(message);
+
+      fields.forEach(function (field) {
+        var label = document.createElement('label');
+        label.textContent = field.label;
+        label.style.display = 'block';
+        var control = document.createElement(field.options ? 'select' : 'input');
+        control.className = 'modal-input';
+        if (field.options) {
+          field.options.forEach(function (option) {
+            var entry = document.createElement('option');
+            entry.value = option.value;
+            entry.textContent = option.label;
+            control.appendChild(entry);
+          });
+        } else {
+          control.type = field.type || 'text';
+          if (field.accept) control.accept = field.accept;
+          if (field.type === 'password') control.autocomplete = 'off';
+          if (field.type === 'checkbox') control.checked = !!field.value;
+        }
+        if (field.value != null && field.type !== 'checkbox') control.value = field.value;
+        if (field.required) control.required = true;
+        label.appendChild(control);
+        body.appendChild(label);
+        controls[field.name] = control;
+        labels[field.name] = label;
+      });
+
+      function updateVisibility() {
+        fields.forEach(function (field) {
+          if (field.whenSource) {
+            var hidden = controls.source.value !== field.whenSource;
+            labels[field.name].hidden = hidden;
+            labels[field.name].style.display = hidden ? 'none' : 'block';
+            controls[field.name].disabled = hidden;
+          }
+        });
+      }
+      if (controls.source) {
+        controls.source.addEventListener('change', updateVisibility);
+        updateVisibility();
+      }
+
+      function close(value) {
+        document.removeEventListener('keydown', onKeyDown);
+        overlay.remove();
+        resolve(value);
+      }
+      function onKeyDown(event) {
+        if (event.key === 'Escape') close(null);
+      }
+      cancel.addEventListener('click', function () { close(null); });
+      confirm.addEventListener('click', function () {
+        var result = {};
+        for (var i = 0; i < fields.length; i++) {
+          var field = fields[i];
+          var control = controls[field.name];
+          if (!control.reportValidity()) return;
+          result[field.name] = field.type === 'checkbox' ? control.checked
+            : field.type === 'file' ? control.files[0] || null : control.value;
+        }
+        close(result);
+      });
+      document.addEventListener('keydown', onKeyDown);
+      document.body.appendChild(overlay);
+      var first = body.querySelector('input, select');
+      if (first) first.focus();
+    });
+  }
+
+  async function ask(title, description, fields, confirmLabel) {
+    var result = await dialog(title, description, fields, confirmLabel);
+    if (!result) throw cancelled;
+    return result;
+  }
+
+  function readFile(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        if (typeof reader.result !== 'string' || reader.result.indexOf(',') < 0) {
+          reject(new Error('Could not read the selected file.'));
+          return;
+        }
+        resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+      };
+      reader.onerror = function () { reject(new Error('Could not read the selected file.')); };
+      reader.onabort = function () { reject(new Error('Reading the selected file was cancelled.')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function extract(input, tags) {
+    var url = null;
+    var file = null;
+    var mimeType = null;
+    if (input.source === 'url') {
+      try {
+        var parsed = new URL(input.url);
+        if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) {
+          throw new Error('Invalid URL');
+        }
+        url = parsed.href;
+      } catch (_error) {
+        throw new Error('Enter a public HTTP or HTTPS URL without credentials.');
+      }
+    } else {
+      file = input.file;
+      var extension = file && file.name.indexOf('.') >= 0 ? file.name.split('.').pop().toLowerCase() : '';
+      mimeType = Object.prototype.hasOwnProperty.call(mimeTypes, extension) ? mimeTypes[extension] : null;
+      if (!file || !mimeType || file.size === 0 || file.size > 14 * 1024 * 1024) {
+        throw new Error('Select a nonempty TXT, PDF, JPG, PNG, WEBP, or BMP file up to 14 MiB.');
+      }
+    }
+
+    var parts = [{ text: window.RecipeExtraction.buildPrompt(url, tags) }];
+    if (file) parts.push({ inlineData: { mimeType: mimeType, data: await readFile(file) } });
+    var body = { contents: [{ parts: parts }] };
+    if (url) body.tools = [{ url_context: {} }];
+    var payload = JSON.stringify(body);
+    if (file && new TextEncoder().encode(payload).length > 20000000) {
+      throw new Error('The encoded request exceeds 20 MB. Choose a smaller file.');
+    }
+    var response;
+    try {
+      response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'
+        + encodeURIComponent(input.model) + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': input.key },
+        body: payload
+      });
+    } catch (_error) {
+      throw new Error('Request to Google failed. Check your network connection and browser access to the Gemini API.');
+    }
+    var data;
+    try {
+      data = await response.json();
+    } catch (_error) {
+      if (!response.ok) throw new Error(window.RecipeExtraction.formatApiError(response.status, null, input.key));
+      throw new Error('Google returned an invalid JSON API response.');
+    }
+    if (!response.ok) throw new Error(window.RecipeExtraction.formatApiError(response.status, data, input.key));
+    var result = window.RecipeExtraction.inspectResponse(data, url);
+    if (result.errors.length) throw new Error(result.errors.join('\n'));
+    return {
+      draft: JSON.parse(result.text),
+      source: url ? { type: 'url', value: url } : { type: 'file', value: file.name }
+    };
+  }
+
+  function key(value) {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  async function chooseMatch(title, matches, label) {
+    if (matches.length === 1) return matches[0];
+    var answer = await ask(title, 'Multiple local records match. Choose one or cancel the import.', [{
+      name: 'id', label: label, options: matches.map(function (entry) {
+        return { value: entry.id, label: entry.name + (entry.abbreviation ? ' (' + entry.abbreviation + ')' : '') + ' [' + entry.id + ']' };
+      })
+    }]);
+    return matches.find(function (entry) { return entry.id === answer.id; });
+  }
+
+  async function makeTree(draft, mainAuthor) {
+    var node = {
+      id: window.KaPIds.NewId(),
+      recipe: draft.recipe,
+      author: String(draft.recipe.author || mainAuthor || '').trim(),
+      ingredients: draft.ingredients.map(function (ingredient) { return { data: Object.assign({}, ingredient) }; }),
+      instructions: (draft.instructions || []).slice(),
+      children: []
+    };
+    var originalIngredients = node.ingredients.slice();
+    for (var i = 0; i < draft.subRecipes.length; i++) {
+      var childDraft = draft.subRecipes[i];
+      var parentEntry = childDraft.parentIngredientIndex == null ? null : originalIngredients[childDraft.parentIngredientIndex];
+      if (parentEntry && node.ingredients.indexOf(parentEntry) < 0) {
+        throw new Error('Multiple sub-recipes refer to an ingredient that was replaced. Start again and keep that ingredient.');
+      }
+      var choice = await ask('Detected sub-recipe: ' + childDraft.recipe.name,
+        (parentEntry
+          ? 'Create separately keeps the parent ingredient; combine adds the sub-recipe ingredients; prepared keeps the parent ingredient without nested details.'
+          : 'No parent ingredient was identified. A separate recipe cannot be linked to an ingredient; combining adds its ingredients.')
+          + ' Cancel saves nothing.',
+        [{ name: 'action', label: 'How should this sub-recipe be handled?', options: [
+          { value: 'separate', label: 'Create a separate recipe' },
+          { value: 'combine', label: 'Combine into this recipe' }
+        ].concat(parentEntry ? [{ value: 'prepared', label: 'Use the prepared ingredient' }] : []) }]);
+      if (choice.action === 'prepared') continue;
+      var child = await makeTree(childDraft, mainAuthor);
+      if (choice.action === 'separate') {
+        node.children.push(child);
+        if (parentEntry && !parentEntry.linkedRecipeId) {
+          var linkChoice = await ask('Link separate recipe',
+            'A link lets you open the separate recipe from this ingredient. It does not change grocery lists.',
+            [{ name: 'link', label: 'Link "' + parentEntry.data.name + '" to "' + child.recipe.name + '"?', options: [
+              { value: 'yes', label: 'Link the recipes' }, { value: 'no', label: 'Do not link' }
+            ] }]);
+          if (linkChoice.link === 'yes') parentEntry.linkedRecipeId = child.id;
+        } else if (parentEntry && parentEntry.linkedRecipeId) {
+          await window.KaPUI.ShowAlert({ title: 'Link unavailable', message: 'This ingredient already links to another sub-recipe. The additional recipe will be created without a link.' });
+        }
+      } else {
+        var combineFields = [];
+        if (parentEntry && node.ingredients.indexOf(parentEntry) >= 0) {
+          var intermediateOptions = [
+            { value: 'keep', label: 'Keep it as well (both may appear on grocery lists)' }
+          ];
+          if (!parentEntry.linkedRecipeId) {
+            intermediateOptions.unshift({ value: 'replace', label: 'Replace it with the sub-recipe ingredients' });
+          }
+          combineFields.push({ name: 'intermediate', label: 'Original ingredient', options: intermediateOptions });
+        }
+        combineFields.push({ name: 'steps', label: 'Instructions to keep (they may overlap)', options: [
+          { value: 'both', label: 'Keep both sets' },
+          { value: 'parent', label: 'Keep parent instructions only' },
+          { value: 'child', label: 'Keep sub-recipe instructions only' }
+        ] });
+        var combined = await ask('Combine ' + child.recipe.name,
+          'Review the quantities next; the sub-recipe yield may differ from the amount used by the parent.', combineFields);
+        for (var j = 0; j < child.ingredients.length; j++) {
+          var item = child.ingredients[j].data;
+          var originalText = item.quantityText || (item.quantityValue == null ? '' : String(item.quantityValue));
+          var adjusted = await ask('Adjust quantity: ' + item.name,
+            'Enter the amount to use in the parent recipe, or leave the original amount unchanged.',
+            [{ name: 'quantity', label: 'Quantity (' + (item.unit || 'no unit') + ')', value: originalText }]);
+          if (adjusted.quantity.trim() !== originalText) {
+            item.quantityValue = window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(adjusted.quantity);
+            item.quantityText = adjusted.quantity.trim();
+          }
+        }
+        if (combined.intermediate === 'replace') node.ingredients.splice(node.ingredients.indexOf(parentEntry), 1);
+        node.ingredients = node.ingredients.concat(child.ingredients);
+        node.children = node.children.concat(child.children);
+        if (combined.steps === 'both') node.instructions = node.instructions.concat(child.instructions);
+        if (combined.steps === 'child') node.instructions = child.instructions;
+      }
+    }
+    return node;
+  }
+
+  async function resolveUnit(raw, pool, newUnits) {
+    if (!key(raw)) return null;
+    var matches = pool.filter(function (unit) { return key(unit.name) === key(raw) || key(unit.abbreviation) === key(raw); });
+    if (matches.length) return (await chooseMatch('Choose unit', matches, 'Unit')).id;
+    var choice = await ask('Unfamiliar unit: ' + raw,
+      'Choose an existing unit, or confirm the details for a new one. No records are created until the import completes.',
+      [{ name: 'unit', label: 'Unit', options: [{ value: '', label: 'Create a new unit' }].concat(pool.map(function (unit) {
+        return { value: unit.id, label: unit.name + (unit.abbreviation ? ' (' + unit.abbreviation + ')' : '') + (unit.isActive === false ? ' (inactive)' : '') };
+      })) }]);
+    if (choice.unit) return choice.unit;
+    var details = await ask('New unit', 'Confirm the unit details.', [
+      { name: 'name', label: 'Name', value: raw, required: true },
+      { name: 'abbreviation', label: 'Abbreviation' },
+      { name: 'group', label: 'Group', value: 'Other' },
+      { name: 'behavior', label: 'Quantity behavior', options: [
+        { value: 'decimal', label: 'Decimal' }, { value: 'whole_or_half', label: 'Whole or half' },
+        { value: 'user_defined', label: 'User defined' }
+      ] }
+    ]);
+    var name = details.name.trim();
+    if (!name || pool.some(function (unit) { return key(unit.name) === key(name); })) {
+      throw new Error('The new unit name is empty or already exists. Start again and choose the existing unit.');
+    }
+    var timestamp = new Date().toISOString();
+    var unit = {
+      id: window.KaPIds.NewId(), key: null, name: name, abbreviation: details.abbreviation.trim(),
+      group: details.group.trim() || 'Other', quantityBehavior: details.behavior, quantityStep: null,
+      isSeeded: false, isActive: true, sortOrder: 1000, createdDate: timestamp, updatedDate: timestamp
+    };
+    pool.push(unit);
+    newUnits.push(unit);
+    return unit.id;
+  }
+
+  async function createRecords(root, source, expected) {
+    var records = {};
+    [names.LIST_RECORDS, names.LIST_RECORD_ITEMS, names.RECIPE_VERSIONS, names.RECIPE_INSTRUCTIONS,
+      names.ITEMS, names.UNIT_OF_MEASURES, names.TAGS, names.RECIPE_TAG_MAP].forEach(function (name) { records[name] = []; });
+    var itemPool = expected[names.ITEMS].slice();
+    var unitPool = expected[names.UNIT_OF_MEASURES].slice();
+    var tagPool = expected[names.TAGS].slice();
+    var skipMissing = false;
+    var timestamp = new Date().toISOString();
+    var pending = [root];
+    while (pending.length) {
+      var node = pending.shift();
+      pending.push.apply(pending, node.children);
+      var info = node.recipe.information || {};
+      var tags = [];
+      var recipe = {
+        id: node.id, name: node.recipe.name.trim(), description: source.type === 'url' ? source.value : '',
+        author: node.author, source: source, tags: tags, infoPrepMinutes: info.prepMinutes == null ? null : info.prepMinutes,
+        infoCookMinutes: info.cookMinutes == null ? null : info.cookMinutes,
+        infoAdditionalMinutes: info.additionalMinutes == null ? null : info.additionalMinutes,
+        infoServings: info.servings || '', infoYield: info.yield || '',
+        type: 'Recipe', createdDate: timestamp, updatedDate: timestamp
+      };
+      records[names.LIST_RECORDS].push(recipe);
+      var requestedTags = (node.recipe.tags || []).map(key).filter(function (tag, index, list) { return tag && list.indexOf(tag) === index; });
+      for (var t = 0; t < requestedTags.length; t++) {
+        var tagName = requestedTags[t];
+        var tagMatches = tagPool.filter(function (tag) { return key(tag.name) === tagName; });
+        var tag = tagMatches.length ? await chooseMatch('Choose tag', tagMatches, 'Tag') : null;
+        if (!tag) {
+          tag = { id: window.KaPIds.NewId(), name: tagName, createdDate: timestamp };
+          tagPool.push(tag);
+          records[names.TAGS].push(tag);
+        }
+        tags.push(tagName);
+        records[names.RECIPE_TAG_MAP].push({ id: window.KaPIds.NewId(), recipeId: node.id, tagId: tag.id, createdDate: timestamp });
+      }
+      var snapshotItems = [];
+      for (var i = 0; i < node.ingredients.length; i++) {
+        var entry = node.ingredients[i];
+        var ingredient = entry.data;
+        var missingQuantity = ingredient.quantityValue == null && !key(ingredient.quantityText);
+        var missingUnit = !key(ingredient.unit);
+        if (!skipMissing && (missingQuantity || missingUnit)) {
+          var fields = [];
+          if (missingQuantity) fields.push({ name: 'quantity', label: 'Quantity (optional)' });
+          if (missingUnit) fields.push({ name: 'unit', label: 'Unit (optional)' });
+          fields.push({ name: 'skip', label: 'Skip remaining missing measurements', type: 'checkbox' });
+          var missing = await ask('Missing measurement: ' + ingredient.name,
+            'You can supply the missing information or leave it blank.', fields);
+          if (missingQuantity && missing.quantity.trim()) {
+            ingredient.quantityValue = window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(missing.quantity);
+            ingredient.quantityText = missing.quantity.trim();
+          }
+          if (missingUnit) ingredient.unit = missing.unit.trim();
+          skipMissing = missing.skip;
+        }
+        var itemMatches = itemPool.filter(function (item) { return key(item.name) === key(ingredient.name); });
+        var item = itemMatches.length ? await chooseMatch('Choose ingredient', itemMatches, 'Ingredient') : null;
+        if (!item) {
+          item = { id: window.KaPIds.NewId(), name: ingredient.name.trim(), description: '', categoryId: '', categoryName: '' };
+          itemPool.push(item);
+          records[names.ITEMS].push(item);
+        }
+        var unitId = await resolveUnit(ingredient.unit, unitPool, records[names.UNIT_OF_MEASURES]);
+        var quantity = ingredient.quantityValue == null ? null : ingredient.quantityValue;
+        var join = {
+          id: window.KaPIds.NewId(), listRecordId: node.id, itemId: item.id, name: ingredient.name.trim(),
+          quantity: quantity, quantityValue: quantity, quantityText: ingredient.quantityText || null,
+          unitOfMeasureId: unitId, description: ingredient.description || '', isOptional: ingredient.isOptional === true,
+          linkedRecipeId: entry.linkedRecipeId || ''
+        };
+        records[names.LIST_RECORD_ITEMS].push(join);
+        snapshotItems.push({
+          itemId: item.id, name: join.name, quantity: quantity, quantityValue: quantity,
+          quantityText: join.quantityText, unitOfMeasureId: unitId, description: join.description,
+          categoryId: item.categoryId || '', categoryName: item.categoryName || '',
+          isOptional: join.isOptional, linkedRecipeId: join.linkedRecipeId
+        });
+      }
+      var snapshotInstructions = node.instructions.map(function (step, index) {
+        var instruction = {
+          id: window.KaPIds.NewId(), recipeId: node.id, stepNumber: index + 1, text: step.text.trim(),
+          ingredientRefs: [], timer: step.timer || null, createdDate: timestamp, updatedDate: timestamp
+        };
+        records[names.RECIPE_INSTRUCTIONS].push(instruction);
+        return { instructionId: instruction.id, stepNumber: instruction.stepNumber, text: instruction.text,
+          ingredientRefs: [], timer: instruction.timer };
+      });
+      records[names.RECIPE_VERSIONS].push({
+        id: window.KaPIds.NewId(), recipeId: node.id, versionName: 'AI import', parentVersionId: '',
+        createdDate: timestamp, updatedDate: timestamp, versionNote: '',
+        snapshotItems: snapshotItems, snapshotInstructions: snapshotInstructions
+      });
+    }
+    return records;
+  }
+
+  async function start() {
+    var input;
+    try {
+      var source = await ask('AI recipe test', 'Use an original or authorized source. Your browser sends the website URL or entire file and existing tag names directly to Google. Google terms and charges may apply. The key stays in this tab\'s memory until the page reloads or the tab closes; it is not saved.', [
+        { name: 'key', label: 'Gemini API key', type: 'password', value: sessionKey, required: true },
+        { name: 'model', label: 'Model ID', value: 'gemini-3.5-flash-lite', required: true },
+        { name: 'source', label: 'Source', options: [
+          { value: 'url', label: 'Website URL' }, { value: 'file', label: 'Local file' }
+        ] },
+        { name: 'url', label: 'Website URL', type: 'url', whenSource: 'url' },
+        { name: 'file', label: 'File', type: 'file', accept: '.txt,.pdf,.jpg,.jpeg,.png,.webp,.bmp', whenSource: 'file' }
+      ], 'Send to Google');
+      input = source;
+      input.key = input.key.trim();
+      input.model = input.model.trim();
+      if (!input.key || !/^[a-zA-Z0-9._-]+$/.test(input.model)) throw new Error('Enter a key and a valid model ID.');
+      sessionKey = input.key;
+      var expected = {};
+      expected[names.ITEMS] = await window.KaPDB.readAll(names.ITEMS);
+      expected[names.UNIT_OF_MEASURES] = await window.KaPDB.readAll(names.UNIT_OF_MEASURES);
+      expected[names.TAGS] = await window.KaPDB.readAll(names.TAGS);
+      var extracted = await extract(input, expected[names.TAGS].map(function (tag) { return tag.name; }));
+      var author = String(extracted.draft.recipe.author || '').trim();
+      if (!author) {
+        var authorAnswer = await ask('Recipe author', 'The author was not identified. Enter a name or leave it blank.', [
+          { name: 'author', label: 'Author (optional)' }
+        ]);
+        author = authorAnswer.author.trim();
+      }
+      var root = await makeTree(extracted.draft, author);
+      var records = await createRecords(root, extracted.source, expected);
+      await window.KaPDB.saveAiRecipeTestImport(expected, records);
+      window.KaPRouter.navigate('/recipe/' + root.id);
+    } catch (error) {
+      if (error === cancelled) return;
+      var message = error && error.message ? error.message : 'The AI recipe test failed.';
+      if (input && input.key) {
+        message = message.split(input.key).join('[redacted]').split(encodeURIComponent(input.key)).join('[redacted]');
+      }
+      await window.KaPUI.ShowAlert({ title: 'AI recipe test failed', message: message });
+    }
+  }
+
+  window.KaPAiRecipeTest = { start: start };
+})();

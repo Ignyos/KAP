@@ -37,7 +37,8 @@
 
   var state = {
     expandedSectionIds: getSavedExpandedSections(),
-    settingsReturnPath: '/'
+    settingsReturnPath: '/',
+    aiRecipeTestInProgress: false
   };
 
   var currentRoute = null;
@@ -276,24 +277,27 @@
 
     var newButton = document.createElement('button');
     newButton.type = 'button';
-    newButton.className = 'accordion-new-button';
-    newButton.textContent = '+ New';
-    headerActions.appendChild(newButton);
-
+    newButton.className = 'accordion-new-button accordion-home-add-button';
+    newButton.textContent = '+';
+    newButton.setAttribute('aria-label', section.id === 'lists' ? 'Add grocery list'
+      : section.id === 'templates' ? 'Add pantry or fridge list' : 'Add recipe');
+    newButton.setAttribute('title', section.id === 'lists' ? 'Add grocery list'
+      : section.id === 'templates' ? 'Add pantry or fridge list' : 'Add recipe');
     if (section.id === 'recipes') {
-      var importButton = document.createElement('button');
-      importButton.type = 'button';
-      importButton.className = 'accordion-new-button';
-      importButton.textContent = 'Import';
-      importButton.addEventListener('click', function (e) {
-        e.stopPropagation();
-        handleRecipeImportSection();
-      });
-      headerActions.appendChild(importButton);
+      newButton.setAttribute('aria-haspopup', 'dialog');
+      newButton.disabled = state.aiRecipeTestInProgress;
     }
+    headerActions.appendChild(newButton);
+    newButton.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+    });
     newButton.addEventListener('click', function (e) {
       e.stopPropagation();
-      handleNewSection(section.id);
+      if (section.id === 'recipes') {
+        handleRecipeAddSection();
+      } else {
+        handleNewSection(section.id);
+      }
     });
 
     header.appendChild(headerLabel);
@@ -499,6 +503,27 @@
         title: 'Import Failed',
         message: error && error.message ? error.message : 'Unable to import recipe .kap file.'
       });
+    }
+  }
+
+  async function handleRecipeAddSection() {
+    var aiAvailable = !!(window.KaPDB.isAiRecipeTest && window.KaPAiRecipeTest);
+    var choice = await window.KaPUI.ShowRecipeAddModal({ includeAi: aiAvailable });
+    if (choice === 'new') {
+      await handleNewSection('recipes');
+    } else if (choice === 'import') {
+      await handleRecipeImportSection();
+    } else if (choice === 'ai' && aiAvailable && !state.aiRecipeTestInProgress) {
+      state.aiRecipeTestInProgress = true;
+      var button = document.querySelector('[data-section-id="recipes"] .accordion-home-add-button');
+      if (button) button.disabled = true;
+      try {
+        await window.KaPAiRecipeTest.start();
+      } finally {
+        state.aiRecipeTestInProgress = false;
+        var currentButton = document.querySelector('[data-section-id="recipes"] .accordion-home-add-button');
+        if (currentButton) currentButton.disabled = false;
+      }
     }
   }
 

@@ -3483,6 +3483,64 @@
     });
   }
 
+  function ShowRecipeAddModal(config) {
+    return showModal(function (bodyNode, confirmButton) {
+      var form = document.createElement('div');
+      form.className = 'modal-item-form';
+      var options = [
+        { value: 'new', title: 'Create manually', description: 'Enter a new recipe yourself.' },
+        { value: 'import', title: 'Import a .kap file', description: 'Import a recipe saved in a .kap file.' }
+      ];
+      if (config.includeAi) {
+        options.push({
+          value: 'ai',
+          title: 'Create with AI (test)',
+          description: 'Extract a recipe from a website or file using Gemini.'
+        });
+      }
+
+      var selectedValue = 'new';
+      options.forEach(function (option) {
+        var label = document.createElement('label');
+        label.className = 'modal-choice-row';
+        var radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'kap-recipe-add-mode';
+        radio.value = option.value;
+        radio.className = 'modal-choice-radio';
+        radio.checked = option.value === selectedValue;
+        radio.addEventListener('change', function () {
+          if (radio.checked) selectedValue = option.value;
+        });
+        label.appendChild(radio);
+
+        var content = document.createElement('div');
+        content.className = 'modal-choice-content';
+        var title = document.createElement('div');
+        title.className = 'modal-choice-title';
+        title.textContent = option.title;
+        content.appendChild(title);
+        var description = document.createElement('p');
+        description.className = 'modal-choice-description';
+        description.textContent = option.description;
+        content.appendChild(description);
+        label.appendChild(content);
+        form.appendChild(label);
+      });
+      bodyNode.appendChild(form);
+      requestAnimationFrame(function () {
+        var selectedRadio = form.querySelector('.modal-choice-radio:checked');
+        if (selectedRadio) selectedRadio.focus();
+        else confirmButton.focus();
+      });
+      return function () { return selectedValue; };
+    }, {
+      title: 'Add Recipe',
+      confirmLabel: 'Continue',
+      cancelValue: null
+    });
+  }
+
   function ShowRecipeExportModal(config) {
     return showModal(function (bodyNode, confirmButton) {
       var form = document.createElement('div');
@@ -4100,6 +4158,7 @@
     ShowNewVersionModal: ShowNewVersionModal,
     ShowRecipeCloneModal: ShowRecipeCloneModal,
     ShowImportModeModal: ShowImportModeModal,
+    ShowRecipeAddModal: ShowRecipeAddModal,
     BuildBatchSizeStepper: buildBatchSizeStepper,
     ShowRecipeExportModal: ShowRecipeExportModal,
     ShowRecipeImportReviewModal: ShowRecipeImportReviewModal,

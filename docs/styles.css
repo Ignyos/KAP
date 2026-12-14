@@ -2789,10 +2789,12 @@ body.has-whats-new .tab-nav {
 }
 
 .accordion-header {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 1rem 1.25rem;
+  padding-right: 4.25rem;
   background: var(--color-surface-light);
   cursor: pointer;
   -webkit-user-select: none;
@@ -2909,6 +2911,10 @@ body.has-whats-new .tab-nav {
 }
 
 .accordion-actions {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.5rem;
+  bottom: 0.25rem;
   display: flex;
   gap: 0.5rem;
 }
@@ -2922,6 +2928,13 @@ body.has-whats-new .tab-nav {
   cursor: pointer;
   font-size: 0.9rem;
   transition: background-color 0.2s ease;
+}
+
+.accordion-home-add-button {
+  width: 3rem;
+  padding: 0;
+  font-size: 2rem;
+  line-height: 1;
 }
 
 .accordion-new-button:hover {

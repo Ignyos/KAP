@@ -364,6 +364,61 @@
     });
   }
 
+  async function saveAiRecipeTestImport(expected, recordsByStore) {
+    if (!isAiRecipeTest) {
+      throw new Error('AI recipe imports are only available in the local test database.');
+    }
+
+    var names = window.KaPStores.STORE_NAMES;
+    var checkedStores = [names.ITEMS, names.UNIT_OF_MEASURES, names.TAGS];
+    var writeStores = [
+      names.LIST_RECORDS, names.LIST_RECORD_ITEMS, names.RECIPE_VERSIONS,
+      names.RECIPE_INSTRUCTIONS, names.ITEMS, names.UNIT_OF_MEASURES,
+      names.TAGS, names.RECIPE_TAG_MAP
+    ];
+    var db = await open();
+    var tx = db.transaction(writeStores, 'readwrite');
+    var completion = transactionDone(tx);
+    function stable(records) {
+      return JSON.stringify((records || []).slice().sort(function (a, b) {
+        return String(a.id).localeCompare(String(b.id));
+      }));
+    }
+
+    try {
+      for (var i = 0; i < checkedStores.length; i++) {
+        var storeName = checkedStores[i];
+        var current = await requestToPromise(tx.objectStore(storeName).getAll());
+        if (stable(current) !== stable(expected[storeName])) {
+          throw new Error('Items, units, or tags changed during import. Start again to review the current data.');
+        }
+      }
+
+      for (var j = 0; j < writeStores.length; j++) {
+        var name = writeStores[j];
+        var entries = recordsByStore[name] || [];
+        for (var k = 0; k < entries.length; k++) {
+          await requestToPromise(tx.objectStore(name).add(entries[k]));
+        }
+      }
+      await completion;
+    } catch (error) {
+      try {
+        tx.abort();
+      } catch (abortError) {
+        if (abortError.name !== 'InvalidStateError') {
+          throw abortError;
+        }
+      }
+      try {
+        await completion;
+      } catch (_transactionError) {
+        // Preserve the original import error.
+      }
+      throw error;
+    }
+  }
+
   function open() {
     if (state.db) {
       return Promise.resolve(state.db);
@@ -420,6 +475,7 @@
     removeHard: removeHard,
     clearStore: clearStore,
     replaceStores: replaceStores,
+    saveAiRecipeTestImport: saveAiRecipeTestImport,
     DB_VERSION: DATABASE_VERSION
   };
 })();

@@ -21,14 +21,14 @@ function openDatabase(hostname, search) {
     }
   };
   vm.runInNewContext(source, { window, indexedDB, URLSearchParams });
-  return window.KaPDB.open().then(() => ({ openedName, isTest: window.KaPDB.isAiRecipeTest }));
+  return window.KaPDB.open().then(() => ({ openedName, isTest: window.KaPDB.isAiRecipeTest, db: window.KaPDB }));
 }
 
 test('AI test mode opens a separate database only on a local host', async () => {
   for (const host of ['localhost', '127.0.0.1']) {
-    assert.deepEqual(await openDatabase(host, '?kap-ai-test=1'), {
-      openedName: 'ignyos.kap.ai-recipe-test', isTest: true
-    });
+    const result = await openDatabase(host, '?kap-ai-test=1');
+    assert.equal(result.openedName, 'ignyos.kap.ai-recipe-test');
+    assert.equal(result.isTest, true);
   }
   for (const [host, query] of [
     ['localhost', ''],
@@ -36,6 +36,9 @@ test('AI test mode opens a separate database only on a local host', async () => 
     ['kap-dev.ignyos.com', '?kap-ai-test=1'],
     ['example.com', '?kap-ai-test=1']
   ]) {
-    assert.deepEqual(await openDatabase(host, query), { openedName: 'ignyos.kap', isTest: false });
+    const result = await openDatabase(host, query);
+    assert.equal(result.openedName, 'ignyos.kap');
+    assert.equal(result.isTest, false);
+    await assert.rejects(result.db.saveAiRecipeTestImport({}, {}), /only available in the local test database/);
   }
 });

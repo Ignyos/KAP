@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const extraction = require('./recipe-extraction/extraction.js');
+const extraction = require('../docs/features/recipes/recipe-extraction.js');
 const { buildPrompt, validateRecipe, inspectResponse, formatApiError } = extraction;
 
 const url = 'https://example.com/recipe';
