@@ -49,6 +49,7 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 - Favor best-effort extraction with few required fields.
 - Before saving, alert the user to missing ingredient quantities or units and allow them to supply the missing information, skip individual entries, or skip all. Quantities and units are optional.
 - Match generated ingredient names to existing items case-insensitively; create a new item when no exact match exists.
+- Preserve separate ingredient entries when their names repeat.
 - Match generated units to existing unit names or abbreviations; create a unit when there is no match.
 - Ask the user to supply or confirm the details of an unfamiliar unit before creating it.
 - If an ingredient or unit matches multiple local records, ask the user to choose the correct record or cancel.
@@ -71,6 +72,8 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 4. Before production, assess client-side key security and verify browser access from KAP's deployed origin.
 
 KAP remains a static interface: the user's browser sends requests directly to Google using the user's key. KAP does not host the AI.
+
+For the planned UI test, `?kap-ai-test=1` on `localhost` or `127.0.0.1` selects a separate `ignyos.kap.ai-recipe-test` IndexedDB database and displays a banner. This isolates IndexedDB records, not localStorage or other browser state; use a separate browser profile or origin for the test. The AI recipe UI and record creation are not yet implemented.
 
 ## Proposed Response Contract
 Pending confirmation, use the following ID-free shape. The values illustrate types, not a recipe to import.
@@ -166,8 +169,13 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - Whether creator information should help KAP detect possible duplicate recipes remains open, as do the representation of creator identity and whether a persistent relationship is needed.
 - For each detected sub-recipe, offer to create it separately, make it part of the main recipe, use a prepared ingredient, or cancel. Explain what each choice means. Using a prepared ingredient keeps the main recipe's ingredient without saving the sub-recipe's ingredients or instructions; do not offer options to select an existing recipe or omit the ingredient entirely.
 - When creating a separate sub-recipe, retain it as one ingredient in the main recipe; its own ingredients and instructions belong to the separate recipe.
-- When making a sub-recipe part of the main recipe, ask whether to retain or replace the original intermediate ingredient alongside the sub-recipe's ingredients. Explain that retaining both can affect the grocery list; quantity and yield handling remain open.
-- The representation of separate recipes and the details of incorporating a sub-recipe into the main recipe remain open.
+- Offer an optional persistent link between the main recipe and a separately created sub-recipe.
+- In the first pass, the link provides navigation only and does not change ingredient or grocery-list behavior. If the linked recipe is deleted, keep the parent ingredient and indicate that the target is missing.
+- Assume the author and source of a sub-recipe are the same as the main recipe, except that an explicit sub-recipe author takes precedence.
+- When making a sub-recipe part of the main recipe, ask whether to retain or replace the original intermediate ingredient alongside the sub-recipe's ingredients. Explain that retaining both can affect the grocery list, and ask how to adjust the sub-recipe quantities.
+- When combining instructions, let the user decide which instruction set to keep because the extracted parent and sub-recipe instructions may overlap.
+- If Gemini cannot identify the corresponding parent ingredient, create a separately selected sub-recipe without a link rather than guessing an ingredient.
+- The behavior and representation of persistent links and the details of incorporating a sub-recipe into the main recipe remain open.
 - Recipes and sub-recipes without instructions are valid; any supplied instructions must be valid.
 
 ### Next Extraction Test
@@ -181,7 +189,7 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - Use a public page whose creator permits this automated use, or an original recipe published by the operator for testing.
 - Continue comparing complete responses with authorized sources, including quantities, units, optional fields, timers, and any recipe sections. One authorized-source test appeared accurate to the user apart from the lost nested-recipe relationship.
 - Test malformed responses, missing required fields, missing optional measurements, and unsuccessful retrieval without creating records.
-- The proposed response contract and handling of repeated ingredient names remain open for discussion; the test should inform those decisions before application changes.
+- The proposed response contract remains open for discussion; the test should inform that decision before application changes.
 
 ### Gemini File Support Investigation
 - Google's [document understanding documentation](https://ai.google.dev/gemini-api/docs/document-processing) describes PDF and plain-text inputs, with processing details varying by model. Its [image understanding documentation](https://ai.google.dev/gemini-api/docs/image-understanding) describes image input.
@@ -206,7 +214,7 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - Can Gemini API access work from the deployed application origin?
 - How should the security risks of client-side key handling be assessed before production?
 - What exact JSON response shape should Gemini return, and how should its data be mapped to KAP records?
-- How should repeated ingredient names within one source recipe be represented?
+- How should repeated ingredient entries be represented in KAP records and downstream workflows?
 - How should recipes containing nested recipes or sections be represented, and does the proposed contract preserve enough information?
 - How should the AI-friendly draft be identified and reviewed in the existing recipe Import workflow?
 - Should the native Gemini workflow use the same draft format, and how should the two workflows be sequenced?

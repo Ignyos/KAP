@@ -1,5 +1,8 @@
 (function () {
-  var DATABASE_NAME = 'ignyos.kap';
+  var hostname = String(window.location && window.location.hostname || '').toLowerCase();
+  var isAiRecipeTest = (hostname === 'localhost' || hostname === '127.0.0.1')
+    && new URLSearchParams(window.location.search).get('kap-ai-test') === '1';
+  var DATABASE_NAME = isAiRecipeTest ? 'ignyos.kap.ai-recipe-test' : 'ignyos.kap';
   var DATABASE_VERSION = 12;
 
   var state = {
@@ -404,6 +407,7 @@
   }
 
   window.KaPDB = {
+    isAiRecipeTest: isAiRecipeTest,
     open: open,
     readAll: readAll,
     readAllFromIndex: readAllFromIndex,
