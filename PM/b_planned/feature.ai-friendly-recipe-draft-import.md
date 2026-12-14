@@ -11,11 +11,12 @@ The recipe use case is saving a recipe from a website or file for personal use, 
 ## Confirmed Direction
 - KAP's recipe Import should recognize and validate an AI-friendly recipe draft file.
 - The draft must not require AI-generated KAP record IDs. KAP handles validation and record IDs locally.
+- Recipes and sub-recipes may have no instructions.
 - Existing recipe imports and the new draft path need to be considered together; the draft's relationship to the existing `.kap` format is not yet defined.
 - Respect site access and known restrictions on automated use. Do not bypass restrictions; successful retrieval alone does not establish permission.
 - ID-free import may be useful for other data in the future, such as receipt prices. Those uses, their formats, and their scope are not defined by this task.
 - Support an external-AI workflow using a file as the source recipe as well as a website. The user gives the source to their chosen AI tool and imports the resulting draft into KAP; KAP does not necessarily receive the original source file.
-- Requested source file types include PDF, images or photos, plain text, and Word documents. Support and limits depend on the chosen external tool and need clarification.
+- Requested source file types include PDF, images or photos, and plain text; Word files are not offered as a KAP source option. Support and limits depend on the chosen external tool and need clarification.
 - Share the AI entry point with the native Gemini workflow. Let users choose a workflow and optionally remember the choice globally; the preference is available in Settings, and the initial choice explains that it can be changed there.
 
 ## Prompt and Draft Discussion

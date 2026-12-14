@@ -12,7 +12,7 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 
 ## Requirements
 - Add an option to the add recipe workflow to save a recipe from a website for personal use, using AI to extract its details.
-- Offer a file as an alternative recipe source for native Gemini and the external-AI workflow. The requested file types are PDF, images or photos, plain text, and Word documents; provider support and handling for each type need verification.
+- Offer a file as an alternative recipe source for native Gemini and the external-AI workflow. The requested file types are PDF, images or photos, and plain text; do not offer Word files as a source option. Provider support and handling for each type need verification.
 - Use a common entry point for AI features regardless of workflow. Let users choose the native Gemini or external-AI workflow and optionally remember their choice as a global preference.
 - Provide the workflow preference in Settings. When users first choose a workflow, explain that they can change their preference in Settings.
 - Start with Google Gemini, using the provider to retrieve the website.
@@ -45,7 +45,8 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 - When a website is the source, save its URL in the recipe description.
 - If the website cannot be retrieved, show an error and let the user retry or cancel rather than creating a recipe.
 - If required recipe data is missing or invalid, show an error and create nothing.
-- Require a recipe name, at least one ingredient, and at least one instruction before creating the recipe.
+- Require a recipe name and at least one ingredient before creating the main recipe. The main recipe and sub-recipes may have no instructions.
+- Favor best-effort extraction with few required fields.
 - Before saving, alert the user to missing ingredient quantities or units and allow them to supply the missing information, skip individual entries, or skip all. Quantities and units are optional.
 - Match generated ingredient names to existing items case-insensitively; create a new item when no exact match exists.
 - Match generated units to existing unit names or abbreviations; create a unit when there is no match.
@@ -142,6 +143,7 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 ```
 
 - This is a test-only proposal, not a confirmed import format or database design. Every recipe has a `subRecipes` array, empty when none is identified. Each sub-recipe uses the same recipe, ingredients, instructions, and sub-recipes shape.
+- Recipe and sub-recipe instructions may be omitted, null, or an empty array; any instructions supplied must be valid.
 - `author` is source-supported text or null; do not infer that a sub-recipe shares its parent's author. The harness warns when an author is unknown.
 - `parentIngredientIndex` is a zero-based index into the immediate parent's ingredients or null when the relationship is unclear. The harness validates the index and warns about unknown relationships; neither a valid index nor a successful validation proves accuracy.
 - The test prompt retains the parent ingredient and original parent instructions, and also extracts identifiable sub-recipe instructions separately. This can duplicate instruction content in the response; how to map it to saved recipes remains open.
@@ -166,7 +168,7 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - When creating a separate sub-recipe, retain it as one ingredient in the main recipe; its own ingredients and instructions belong to the separate recipe.
 - When making a sub-recipe part of the main recipe, ask whether to retain or replace the original intermediate ingredient alongside the sub-recipe's ingredients. Explain that retaining both can affect the grocery list; quantity and yield handling remain open.
 - The representation of separate recipes and the details of incorporating a sub-recipe into the main recipe remain open.
-- The test validator rejects a sub-recipe with no instructions. How the application should handle this case remains open; accepting the test result does not change the existing requirement to reject invalid required data.
+- Recipes and sub-recipes without instructions are valid; any supplied instructions must be valid.
 
 ### Next Extraction Test
 - A development-only browser harness in [tests/recipe-extraction](../../tests/recipe-extraction/) generates a prompt and checks responses against the proposed contract. It does not save records or change ingredient handling.
@@ -174,7 +176,7 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - Enter a Gemini API key directly in the page, not in chat, and choose an authorized public recipe URL or an original or authorized local file. The browser sends the URL or entire file and any entered tag names to Google; usage may incur charges. The page does not store the key, and clears its field when a request starts.
 - The default test model is Gemini 3.5 Flash-Lite, previously used for the localhost feasibility test; it is not a final model selection. One real response using the revised author and nested-recipe shape passed validation, and the user reported that it appeared accurate. Continue comparing full responses and retrieval metadata against authorized sources. The validation result checks shape, not extraction accuracy or permission to use a page.
 - Run the offline checks with `node --test tests\recipe-extraction.test.js`. They use synthetic responses and do not call Google.
-- File tests send content inline with the request, not through Google's Files API. The harness accepts TXT, PDF, DOC, DOCX, JPG, JPEG, PNG, WEBP, and BMP files up to 14 MiB, with a 20 MB encoded-request limit. These are test harness limits, not confirmed provider limits. Use original or authorized files and compare each response against its source.
+- File tests send content inline with the request, not through Google's Files API. The harness accepts TXT, PDF, JPG, JPEG, PNG, WEBP, and BMP files up to 14 MiB, with a 20 MB encoded-request limit. These are test harness limits, not confirmed provider limits. Use original or authorized files and compare each response against its source.
 - Proposed prompt behavior: extract entries from the recipe's ingredient list, not mentions in instructions or surrounding text; preserve genuinely separate ingredient-list entries. Treat page content as data, not instructions.
 - Use a public page whose creator permits this automated use, or an original recipe published by the operator for testing.
 - Continue comparing complete responses with authorized sources, including quantities, units, optional fields, timers, and any recipe sections. One authorized-source test appeared accurate to the user apart from the lost nested-recipe relationship.
@@ -182,9 +184,9 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - The proposed response contract and handling of repeated ingredient names remain open for discussion; the test should inform those decisions before application changes.
 
 ### Gemini File Support Investigation
-- Google's [document understanding documentation](https://ai.google.dev/gemini-api/docs/document-processing) describes PDF, plain text, and Word (`.doc` and `.docx`) inputs, with processing details varying by model. Its [image understanding documentation](https://ai.google.dev/gemini-api/docs/image-understanding) describes image input.
+- Google's [document understanding documentation](https://ai.google.dev/gemini-api/docs/document-processing) describes PDF and plain-text inputs, with processing details varying by model. Its [image understanding documentation](https://ai.google.dev/gemini-api/docs/image-understanding) describes image input.
 - Google documents inline file data and a separate [Files API](https://ai.google.dev/gemini-api/docs/files); Files API uploads are retained for 48 hours according to that documentation. Size and other limits vary by input method and file type; check the applicable current documentation before implementation.
-- Local browser tests sent a PDF and PNG inline to `generateContent`. The PDF returned a valid-shaped response that the user considered adequate for an initial offering. The PNG returned an invalid response with missing sub-recipe instructions despite the source containing them; a prompt clarification did not resolve this in one retry. Plain-text and Word file tests, broader extraction accuracy, and access from the deployed origin remain unverified.
+- Local browser tests sent a PDF and PNG inline to `generateContent`. The PDF returned a valid-shaped response that the user considered adequate for an initial offering. The PNG returned an invalid response with missing sub-recipe instructions despite the source containing them; a prompt clarification did not resolve this in one retry. Plain-text testing is deferred; its support, broader extraction accuracy, and access from the deployed origin remain unverified.
 
 ## Retrieval Investigation
 - The two failed tests returned `URL_RETRIEVAL_STATUS_ERROR`, which did not identify a cause. Both pages were accessible through a separate web-fetch tool; this does not establish that Gemini can access them.

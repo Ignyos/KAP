@@ -56,14 +56,13 @@ form.addEventListener('submit', async (event) => {
   let mimeType;
   if (isFile) {
     const mimeTypes = {
-      txt: 'text/plain', pdf: 'application/pdf', doc: 'application/msword',
-      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      txt: 'text/plain', pdf: 'application/pdf',
       jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp'
     };
     const extension = file && file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
     mimeType = Object.hasOwn(mimeTypes, extension) ? mimeTypes[extension] : null;
     if (!file || !mimeType || file.size === 0 || file.size > 14 * 1024 * 1024) {
-      status.textContent = 'Select a nonempty TXT, PDF, DOC, DOCX, JPG, PNG, WEBP, or BMP file no larger than 14 MiB.';
+      status.textContent = 'Select a nonempty TXT, PDF, JPG, PNG, WEBP, or BMP file no larger than 14 MiB.';
       return;
     }
   } else {

@@ -107,10 +107,11 @@
         });
       }
 
-      if (!Array.isArray(current.instructions) || current.instructions.length === 0) {
-        errors.push(`${prefix || 'Recipe: '}At least one instruction is required.`);
+      const instructions = current.instructions == null ? [] : current.instructions;
+      if (!Array.isArray(instructions)) {
+        errors.push(`${prefix}instructions must be an array or null.`);
       } else {
-        current.instructions.forEach((instruction, index) => {
+        instructions.forEach((instruction, index) => {
           const label = `${prefix}instructions[${index}]`;
           if (!object(instruction) || !nonempty(instruction.text)) errors.push(`${label}.text is required.`);
           if (object(instruction) && instruction.timer != null) {

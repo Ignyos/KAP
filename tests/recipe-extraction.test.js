@@ -58,7 +58,7 @@ test('rejects malformed or incomplete recipe data and invalid optional values', 
   assert.match(errors, /prepMinutes/);
   assert.match(errors, /quantityValue/);
   assert.match(errors, /timer/);
-  assert.match(validateRecipe({ recipe: { name: 'Test' }, ingredients: [], instructions: [], subRecipes: [] }).errors.join(' '), /ingredient.*instruction/);
+  assert.match(validateRecipe({ recipe: { name: 'Test' }, ingredients: [], instructions: [], subRecipes: [] }).errors.join(' '), /ingredient/);
   assert.match(validateRecipe({ error: 'No recipe found' }).errors.join(' '), /No recipe found/);
 });
 
@@ -93,11 +93,32 @@ test('rejects invalid nested recipe data and missing or out-of-range relationshi
   assert.match(validateRecipe(data).errors.join(' '), /subRecipes must be an array/);
 });
 
-test('rejects a sub-recipe without instructions even when the main recipe has instructions', () => {
+test('accepts empty or missing sub-recipe instructions but validates supplied steps', () => {
   const data = recipe();
   data.subRecipes.push({ ...recipe(), parentIngredientIndex: 0, instructions: [] });
-  const result = inspectResponse(response(data), url);
-  assert.match(result.errors.join(' '), /subRecipes\[0\].*instruction/);
+  assert.deepEqual(inspectResponse(response(data), url).errors, []);
+  data.subRecipes[0].instructions = null;
+  assert.deepEqual(inspectResponse(response(data), url).errors, []);
+  delete data.subRecipes[0].instructions;
+  assert.deepEqual(inspectResponse(response(data), url).errors, []);
+  data.subRecipes[0].instructions = 'invalid';
+  assert.match(validateRecipe(data).errors.join(' '), /subRecipes\[0\]\.instructions/);
+  data.subRecipes[0].instructions = [{ text: '' }];
+  assert.match(validateRecipe(data).errors.join(' '), /subRecipes\[0\]\.instructions\[0\]\.text/);
+});
+
+test('accepts empty or missing main recipe instructions but validates supplied steps', () => {
+  const data = recipe();
+  data.instructions = [];
+  assert.deepEqual(inspectResponse(response(data), url).errors, []);
+  data.instructions = null;
+  assert.deepEqual(inspectResponse(response(data), url).errors, []);
+  delete data.instructions;
+  assert.deepEqual(inspectResponse(response(data), url).errors, []);
+  data.instructions = 'invalid';
+  assert.match(validateRecipe(data).errors.join(' '), /instructions must be an array or null/);
+  data.instructions = [{ text: '' }];
+  assert.match(validateRecipe(data).errors.join(' '), /instructions\[0\]\.text/);
 });
 
 test('requires successful retrieval of the requested URL and a complete response', () => {
@@ -206,8 +227,7 @@ test('file mode submits supported formats inline without URL retrieval', async (
   assert.equal(page.elements.url.disabled, true);
   assert.equal(page.elements.file.required, true);
   const types = {
-    txt: 'text/plain', pdf: 'application/pdf', doc: 'application/msword',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    txt: 'text/plain', pdf: 'application/pdf',
     jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp'
   };
   for (const [extension, mimeType] of Object.entries(types)) {
@@ -226,6 +246,15 @@ test('file mode submits supported formats inline without URL retrieval', async (
   assert.equal(page.elements.file.disabled, true);
 });
 
+test('file picker offers text files but not Word files', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'recipe-extraction', 'index.html'), 'utf8');
+  const accept = html.match(/<input id="file"[^>]*accept="([^"]+)"/);
+  assert.ok(accept, 'file picker must declare accepted types');
+  const types = accept[1].split(',');
+  assert.ok(types.includes('.txt'));
+  assert.ok(!types.includes('.doc') && !types.includes('.docx'));
+});
+
 test('invalid file selections and read failures do not send a request', async () => {
   let calls = 0;
   class FailingReader {
@@ -233,7 +262,7 @@ test('invalid file selections and read failures do not send a request', async ()
   }
   const page = createPage(async () => { calls++; }, FailingReader);
   page.changeSource('file');
-  for (const file of [null, { name: 'recipe.zip', size: 5 }, { name: 'recipe.pdf', size: 0 }, { name: 'recipe.pdf', size: 14 * 1024 * 1024 + 1 }]) {
+  for (const file of [null, { name: 'recipe.zip', size: 5 }, { name: 'recipe.doc', size: 5 }, { name: 'recipe.docx', size: 5 }, { name: 'recipe.pdf', size: 0 }, { name: 'recipe.pdf', size: 14 * 1024 * 1024 + 1 }]) {
     page.elements.file.files = file ? [file] : [];
     await page.submit();
     assert.match(page.elements.status.textContent, /Select a nonempty/);
