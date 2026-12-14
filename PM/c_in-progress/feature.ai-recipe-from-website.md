@@ -1,10 +1,10 @@
-# Save a Recipe from a Website for Personal Use
+# Save a Recipe from a Website or File for Personal Use
 
 Working branch: feature/ai-recipe-from-website
 Production deployment date: Pending deployment
 
 ## Purpose
-Allow users to save a recipe from a website for personal use, using AI to extract the recipe details and retaining the source URL.
+Allow users to save a recipe from a website or file for personal use, using AI to extract the recipe details and retaining the source URL when provided.
 
 ## Related Work
 - [AI-friendly recipe draft import](../b_planned/feature.ai-friendly-recipe-draft-import.md) covers a provider-independent file produced with an external AI tool and imported into KAP without requiring AI-generated record IDs.
@@ -12,11 +12,14 @@ Allow users to save a recipe from a website for personal use, using AI to extrac
 
 ## Requirements
 - Add an option to the add recipe workflow to save a recipe from a website for personal use, using AI to extract its details.
+- Offer a file as an alternative recipe source for native Gemini and the external-AI workflow. The requested file types are PDF, images or photos, plain text, and Word documents; provider support and handling for each type need verification.
+- Use a common entry point for AI features regardless of workflow. Let users choose the native Gemini or external-AI workflow and optionally remember their choice as a global preference.
+- Provide the workflow preference in Settings. When users first choose a workflow, explain that they can change their preference in Settings.
 - Start with Google Gemini, using the provider to retrieve the website.
 - First establish whether the feature works in development; defer the security risk assessment until closer to production.
 - Choose one Gemini model after testing URL-context support, extraction quality, availability, and cost.
-- Send Gemini the website URL, the expected JSON response shape, and the existing tag list; do not send other existing local KAP data.
-- Generate the prompt in KAP from a standard template that specifies the expected AI behavior and response format, with the website URL and existing tag list as inputs.
+- For a website, send Gemini the website URL, the expected JSON response shape, and the existing tag list; for a file, send the selected source content instead of the URL. Do not send other existing local KAP data.
+- Generate the prompt in KAP from a standard template that specifies the expected AI behavior and response format, using the selected source and existing tag list as inputs.
 - Request ingredient quantities, units, descriptions, and optional status; prep, cook, and additional time; servings; yield; and instruction timers when available.
 - Base the JSON response on the recipe name; ingredients with name, quantity value and text, unit, description, and optional status; ordered instructions with text and optional timer in seconds; recipe times in minutes, servings, yield; and tag names. Represent missing optional values as null or empty.
 - Check Gemini's retrieval metadata when available rather than relying only on generated text.
@@ -35,11 +38,11 @@ Allow users to save a recipe from a website for personal use, using AI to extrac
 - Provide Gemini settings for key setup, locking, replacement, and removal. When recipe creation starts without an unlocked key, prompt for a one-session key or to unlock a saved key, with a link to setup guidance.
 - Help users set up their API key and understand that Gemini usage is separate from the free KAP application and may incur provider charges.
 - Explain the privacy implications during setup and keep the guidance available afterward.
-- Explain that the website URL and existing tag list are sent to Google.
+- Explain that the selected website URL or file content and the existing tag list are sent to Google.
 - Provide in-app guidance linking to Google's API-key setup and pricing information, including its free tier, possible charges, and tier-dependent data terms.
 - Show actionable errors without displaying the API key.
-- Save the generated recipe in IndexedDB without a review step; users can edit it afterward using the existing recipe workflow.
-- Save the source URL in the recipe description.
+- Save the generated recipe in IndexedDB without a general review step; users can edit it afterward using the existing recipe workflow. Prompt for authorship when unidentified and for choices about detected sub-recipes before saving.
+- When a website is the source, save its URL in the recipe description.
 - If the website cannot be retrieved, show an error and let the user retry or cancel rather than creating a recipe.
 - If required recipe data is missing or invalid, show an error and create nothing.
 - Require a recipe name, at least one ingredient, and at least one instruction before creating the recipe.
@@ -103,11 +106,11 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - `quantityValue` is a number or null; `quantityText` preserves the source's quantity notation. `unit` is a source unit name or abbreviation, not a local ID.
 - Recipe durations are nonnegative integer minutes or null. Servings and yield are text. Tags are an array of names.
 - A timer is null or an object with positive integer `durationSeconds` and a text `label`. Instruction array order determines step numbers.
-- Keep retrieval success outside the generated contract: check Google's retrieval metadata for the requested URL. Reject unconfirmed retrieval and invalid recipe data before writing records.
+- Keep retrieval success outside the generated contract: for website sources, check Google's retrieval metadata for the requested URL. Reject unconfirmed retrieval and invalid recipe data before writing records.
 
 ### Proposed Local Mapping
 - Generate IDs and timestamps locally. Create a recipe and its initial version using KAP's existing record structure.
-- Set the recipe description from the user-supplied source URL, not a URL generated by the model.
+- When a website is the source, set the recipe description from the user-supplied URL, not a URL generated by the model.
 - Map recipe information to the existing information fields and resolve tag names using the agreed matching behavior.
 - Resolve ingredient items and units locally, then map ingredient values to recipe item records. Preserve missing measurements if the user skips the helpful prompts.
 - Map ordered instructions and timers to instruction records, with no ingredient references in the initial scope.
@@ -116,8 +119,11 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 ### Authorship and Nested Recipe Discussion
 - The user wants AI to attempt to identify a recipe's creator on a best-effort basis and to ask the user for the author when AI cannot identify one. The user can continue with the author unknown. Recipe origin is not limited to websites; recipes may also be entered manually or imported from a file.
 - For now, the user proposes treating a manually entered recipe as the user's creation. KAP does not currently have a stored user name for attribution.
-- Creator information might help KAP suggest existing recipes when an imported recipe contains a nested recipe. Matching and confirmation behavior, the representation of creator identity, and whether a persistent relationship is needed remain open.
-- A proposed option is to offer creation of separate main and sub-recipes, with the sub-recipe represented as an ingredient of the main recipe. This would require a user choice before saving, unlike the current native Gemini requirement; that change is not yet confirmed.
+- Whether creator information should help KAP detect possible duplicate recipes remains open, as do the representation of creator identity and whether a persistent relationship is needed.
+- For each detected sub-recipe, offer to create it separately, make it part of the main recipe, use a prepared ingredient, or cancel. Explain what each choice means. Using a prepared ingredient keeps the main recipe's ingredient without saving the sub-recipe's ingredients or instructions; do not offer options to select an existing recipe or omit the ingredient entirely.
+- When creating a separate sub-recipe, retain it as one ingredient in the main recipe; its own ingredients and instructions belong to the separate recipe.
+- When making a sub-recipe part of the main recipe, ask whether to retain or replace the original intermediate ingredient alongside the sub-recipe's ingredients. Explain that retaining both can affect the grocery list; quantity and yield handling remain open.
+- The representation of separate recipes and the details of incorporating a sub-recipe into the main recipe remain open.
 
 ### Next Extraction Test
 - A development-only browser harness in [tests/recipe-extraction](../../tests/recipe-extraction/) generates a prompt and checks responses against the proposed contract. It does not save records or change ingredient handling.
@@ -153,3 +159,5 @@ Pending confirmation, use the following ID-free shape. The values illustrate typ
 - How should recipes containing nested recipes or sections be represented, and does the proposed contract preserve enough information?
 - How should the AI-friendly draft be identified and reviewed in the existing recipe Import workflow?
 - Should the native Gemini workflow use the same draft format, and how should the two workflows be sequenced?
+- How should each requested file type be handled by Gemini and the external-AI workflow, and what provider limitations apply?
+- How should the shared AI entry point and unset or remembered workflow preference behave?
