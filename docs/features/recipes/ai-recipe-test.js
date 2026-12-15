@@ -21,6 +21,7 @@
       var labels = {};
       overlay.querySelector('.modal-title').textContent = title;
       confirm.textContent = confirmLabel || 'Continue';
+      confirm.classList.add('modal-button--primary');
       var message = document.createElement('p');
       message.textContent = description;
       body.appendChild(message);
@@ -31,6 +32,7 @@
         label.style.display = 'block';
         var control = document.createElement(field.options ? 'select' : 'input');
         control.className = 'modal-input';
+        if (field.type === 'file') control.classList.add('ai-recipe-file-input');
         if (field.options) {
           field.options.forEach(function (option) {
             var entry = document.createElement('option');
@@ -98,6 +100,20 @@
     var result = await dialog(title, description, fields, confirmLabel);
     if (!result) throw cancelled;
     return result;
+  }
+
+  function showProcessing() {
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay modal-overlay--compact';
+    var status = document.createElement('div');
+    status.className = 'modal-card modal-card--compact ai-recipe-processing';
+    status.setAttribute('role', 'status');
+    status.setAttribute('tabindex', '-1');
+    status.textContent = 'Preparing and processing your request with Google. Please wait.';
+    overlay.appendChild(status);
+    document.body.appendChild(overlay);
+    status.focus();
+    return overlay;
   }
 
   function readFile(file) {
@@ -416,10 +432,16 @@
       if (!input.key || !/^[a-zA-Z0-9._-]+$/.test(input.model)) throw new Error('Enter a key and a valid model ID.');
       sessionKey = input.key;
       var expected = {};
-      expected[names.ITEMS] = await window.KaPDB.readAll(names.ITEMS);
-      expected[names.UNIT_OF_MEASURES] = await window.KaPDB.readAll(names.UNIT_OF_MEASURES);
-      expected[names.TAGS] = await window.KaPDB.readAll(names.TAGS);
-      var extracted = await extract(input, expected[names.TAGS].map(function (tag) { return tag.name; }));
+      var processing = showProcessing();
+      var extracted;
+      try {
+        expected[names.ITEMS] = await window.KaPDB.readAll(names.ITEMS);
+        expected[names.UNIT_OF_MEASURES] = await window.KaPDB.readAll(names.UNIT_OF_MEASURES);
+        expected[names.TAGS] = await window.KaPDB.readAll(names.TAGS);
+        extracted = await extract(input, expected[names.TAGS].map(function (tag) { return tag.name; }));
+      } finally {
+        processing.remove();
+      }
       var author = String(extracted.draft.recipe.author || '').trim();
       if (!author) {
         var authorAnswer = await ask('Recipe author', 'The author was not identified. Enter a name or leave it blank.', [

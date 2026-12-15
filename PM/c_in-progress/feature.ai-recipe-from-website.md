@@ -77,6 +77,7 @@ The development-only UI test is available behind `?kap-ai-test=1` on `localhost`
 
 - From the repository root, run `python -m http.server 8766 --bind 127.0.0.1 --directory docs`, then open `http://127.0.0.1:8766/?kap-ai-test=1` in the isolated profile. Stop the server with Ctrl+C when finished.
 - Choose **+** in Recipes, then **Create with AI (test)**. Enter the key in the application, not in chat. It remains in the tab's memory until reload or closure and is not stored. The selected URL or entire file and existing tag names are sent directly to Google; provider terms and charges may apply.
+- A processing indicator remains visible while the request is prepared and Google responds; it closes before the next prompt or an error.
 - Only use original or authorized sources. The file picker accepts TXT, PDF, JPG, JPEG, PNG, WEBP, and BMP; Word is excluded. The test limit is 14 MiB per file and 20 MB per encoded request. Plain-text ingestion testing remains deferred.
 - Choices and matching are completed before a single database transaction creates recipes and related records. If local items, units, or tags change during the workflow, the import is canceled and must be restarted.
 - Links navigate to separate recipes without changing grocery lists. They remain in recipe-version snapshots; a deleted target is shown as unavailable. The test stores an author and source on the recipe, but the existing individual recipe export does not preserve the test author, source-file information, or recipe links.

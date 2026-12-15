@@ -22,11 +22,12 @@ const draft = () => ({
 });
 const sourceAnswers = { 'Gemini API key': 'test-key', 'Website URL': url };
 
-function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS') {
+function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', waitForFetch = null) {
   let nextId = 0;
   const alerts = [];
   const saved = [];
   const requests = [];
+  const statuses = [];
   const names = {
     LIST_RECORDS: 'listRecords', LIST_RECORD_ITEMS: 'listRecordItems', RECIPE_VERSIONS: 'recipeVersions',
     RECIPE_INSTRUCTIONS: 'recipeInstructions', ITEMS: 'items', UNIT_OF_MEASURES: 'unitOfMeasures',
@@ -42,6 +43,9 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS') {
       this.files = [];
       this.textContent = '';
       this.style = {};
+      this.classList = { add() {} };
+      this.attributes = {};
+      this.removed = false;
     }
     appendChild(child) {
       this.children.push(child);
@@ -49,9 +53,10 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS') {
       return child;
     }
     addEventListener(type, fn) { this.listeners[type] = fn; }
+    setAttribute(name, value) { this.attributes[name] = value; }
     reportValidity() { return true; }
     focus() {}
-    remove() {}
+    remove() { this.removed = true; }
   }
   function overlay() {
     const body = new Element('body');
@@ -71,6 +76,10 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS') {
     removeEventListener() {},
     body: {
       appendChild(node) {
+        if (!node.parts) {
+          statuses.push(node);
+          return;
+        }
         queueMicrotask(() => {
           const answer = answers.shift();
           if (!answer) throw new Error('Unexpected dialog: ' + node.parts['.modal-title'].textContent);
@@ -107,14 +116,38 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS') {
   };
   const fetch = async (target, options) => {
     requests.push({ target, options });
+    if (waitForFetch) await waitForFetch;
     return { ok: true, json: async () => ({ candidates: [{
       finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(recipe) }] },
       urlContextMetadata: { urlMetadata: [{ retrievedUrl: url, urlRetrievalStatus: retrieval }] }
     }] }) };
   };
   vm.runInNewContext(source, { window, document, fetch, URL, TextEncoder, console });
-  return { window, alerts, saved, requests, answers };
+  return { window, alerts, saved, requests, answers, statuses };
 }
+
+test('processing status is shown until the request succeeds or fails', async () => {
+  for (const shouldFail of [false, true]) {
+    let finish;
+    const pending = new Promise((resolve, reject) => {
+      finish = () => shouldFail ? reject(new Error('offline')) : resolve();
+    });
+    const input = draft();
+    input.subRecipes = [];
+    const state = harness(input, [sourceAnswers], 'URL_RETRIEVAL_STATUS_SUCCESS', pending);
+    const result = state.window.KaPAiRecipeTest.start();
+    while (!state.requests.length) await new Promise((resolve) => setImmediate(resolve));
+    const overlay = state.statuses[0];
+    assert.equal(overlay.removed, false);
+    assert.equal(overlay.children[0].attributes.role, 'status');
+    assert.match(overlay.children[0].textContent, /processing.*Google/i);
+    finish();
+    await result;
+    assert.equal(overlay.removed, true);
+    assert.equal(state.saved.length, shouldFail ? 0 : 1);
+    assert.equal(state.alerts.length, shouldFail ? 1 : 0);
+  }
+});
 
 test('separate linked recipes retain repeated ingredients and inherit the main author', async () => {
   const state = harness(draft(), [sourceAnswers, {}, {}]);
