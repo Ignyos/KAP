@@ -2538,6 +2538,25 @@ body.has-whats-new .tab-nav {
   line-height: 1.4;
 }
 
+.ai-recipe-choice-group {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ai-recipe-choice-group legend {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.ai-recipe-choice-group .modal-choice-row:focus-within {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
 .modal-conflict-form {
   gap: 0.5rem;
 }

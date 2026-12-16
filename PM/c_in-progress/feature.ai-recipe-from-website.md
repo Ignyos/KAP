@@ -80,6 +80,7 @@ The development-only UI test is available behind `?kap-ai-test=1` on `localhost`
 - A processing indicator remains visible while the request is prepared and Google responds; it closes before the next prompt or an error.
 - Only use original or authorized sources. The file picker accepts TXT, PDF, JPG, JPEG, PNG, WEBP, and BMP; Word is excluded. The test limit is 14 MiB per file and 20 MB per encoded request. Plain-text ingestion testing remains deferred.
 - Choices and matching are completed before a single database transaction creates recipes and related records. If local items, units, or tags change during the workflow, the import is canceled and must be restarted.
+- Detected sub-recipes are presented as described choices, with saving separately selected by default. When no parent ingredient is identified, the prepared-ingredient choice is unavailable and the separate recipe cannot be linked to an ingredient.
 - Links navigate to separate recipes without changing grocery lists. They remain in recipe-version snapshots; a deleted target is shown as unavailable. The test stores an author and source on the recipe, but the existing individual recipe export does not preserve the test author, source-file information, or recipe links.
 - Automated checks use synthetic responses and a mocked provider, not a live Gemini request. Live testing of this UI with an authorized source remains pending.
 

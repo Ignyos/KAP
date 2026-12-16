@@ -27,6 +27,39 @@
       body.appendChild(message);
 
       fields.forEach(function (field) {
+        if (field.cards) {
+          var group = document.createElement('fieldset');
+          group.className = 'ai-recipe-choice-group';
+          var legend = document.createElement('legend');
+          legend.textContent = field.label;
+          group.appendChild(legend);
+          controls[field.name] = field.options.map(function (option, index) {
+            var card = document.createElement('label');
+            card.className = 'modal-choice-row';
+            var radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = field.name;
+            radio.value = option.value;
+            radio.checked = index === 0;
+            radio.className = 'modal-choice-radio';
+            card.appendChild(radio);
+            var content = document.createElement('span');
+            content.className = 'modal-choice-content';
+            var title = document.createElement('span');
+            title.className = 'modal-choice-title';
+            title.textContent = option.label;
+            var description = document.createElement('span');
+            description.className = 'modal-choice-description';
+            description.textContent = option.description;
+            content.appendChild(title);
+            content.appendChild(description);
+            card.appendChild(content);
+            group.appendChild(card);
+            return radio;
+          });
+          body.appendChild(group);
+          return;
+        }
         var label = document.createElement('label');
         label.textContent = field.label;
         label.style.display = 'block';
@@ -83,6 +116,10 @@
         for (var i = 0; i < fields.length; i++) {
           var field = fields[i];
           var control = controls[field.name];
+          if (field.cards) {
+            result[field.name] = control.find(function (radio) { return radio.checked; }).value;
+            continue;
+          }
           if (!control.reportValidity()) return;
           result[field.name] = field.type === 'checkbox' ? control.checked
             : field.type === 'file' ? control.files[0] || null : control.value;
@@ -222,13 +259,17 @@
       }
       var choice = await ask('Detected sub-recipe: ' + childDraft.recipe.name,
         (parentEntry
-          ? 'Create separately keeps the parent ingredient; combine adds the sub-recipe ingredients; prepared keeps the parent ingredient without nested details.'
-          : 'No parent ingredient was identified. A separate recipe cannot be linked to an ingredient; combining adds its ingredients.')
-          + ' Cancel saves nothing.',
-        [{ name: 'action', label: 'How should this sub-recipe be handled?', options: [
-          { value: 'separate', label: 'Create a separate recipe' },
-          { value: 'combine', label: 'Combine into this recipe' }
-        ].concat(parentEntry ? [{ value: 'prepared', label: 'Use the prepared ingredient' }] : []) }]);
+          ? '"' + node.recipe.name + '" calls for "' + parentEntry.data.name + '", and the source also includes a recipe for "' + childDraft.recipe.name + '". How would you like to use it?'
+          : 'The source also includes a recipe for "' + childDraft.recipe.name + '". We could not identify an ingredient in "' + node.recipe.name + '" to link it to. How would you like to use it?')
+          + ' Cancel stops this import without saving.',
+        [{ name: 'action', label: 'Choose an option', cards: true, options: [
+          { value: 'separate', label: 'Save as a separate recipe', description: parentEntry
+            ? 'Keep "' + parentEntry.data.name + '" in this recipe and save "' + childDraft.recipe.name + '" on its own. '
+              + (parentEntry.linkedRecipeId ? 'This ingredient already links to another recipe.' : 'You can choose whether to link them.')
+            : 'Save "' + childDraft.recipe.name + '" on its own without an ingredient link.' },
+          { value: 'combine', label: 'Combine with this recipe', description: 'Add the ingredients to this recipe. You can choose which instructions to keep and adjust quantities.' }
+        ].concat(parentEntry ? [{ value: 'prepared', label: 'Use the prepared ingredient',
+          description: 'Keep "' + parentEntry.data.name + '" as an ingredient without saving the separate recipe.' }] : []) }]);
       if (choice.action === 'prepared') continue;
       var child = await makeTree(childDraft, mainAuthor);
       if (choice.action === 'separate') {

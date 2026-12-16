@@ -28,6 +28,7 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
   const saved = [];
   const requests = [];
   const statuses = [];
+  const dialogs = [];
   const names = {
     LIST_RECORDS: 'listRecords', LIST_RECORD_ITEMS: 'listRecordItems', RECIPE_VERSIONS: 'recipeVersions',
     RECIPE_INSTRUCTIONS: 'recipeInstructions', ITEMS: 'items', UNIT_OF_MEASURES: 'unitOfMeasures',
@@ -80,6 +81,7 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
           statuses.push(node);
           return;
         }
+        dialogs.push(node);
         queueMicrotask(() => {
           const answer = answers.shift();
           if (!answer) throw new Error('Unexpected dialog: ' + node.parts['.modal-title'].textContent);
@@ -88,6 +90,13 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
             return;
           }
           for (const label of node.parts['.modal-body'].children) {
+            if (label.tag === 'fieldset') {
+              const selected = answer[label.children[0].textContent];
+              if (selected) {
+                for (const card of label.children.slice(1)) card.children[0].checked = card.children[0].value === selected;
+              }
+              continue;
+            }
             const control = label.children[0];
             if (!control || !Object.hasOwn(answer, label.textContent)) continue;
             if (control.type === 'checkbox') control.checked = answer[label.textContent];
@@ -123,7 +132,7 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
     }] }) };
   };
   vm.runInNewContext(source, { window, document, fetch, URL, TextEncoder, console });
-  return { window, alerts, saved, requests, answers, statuses };
+  return { window, alerts, saved, requests, answers, statuses, dialogs };
 }
 
 test('processing status is shown until the request succeeds or fails', async () => {
@@ -163,6 +172,18 @@ test('separate linked recipes retain repeated ingredients and inherit the main a
   assert.equal(mainItems.find((item) => item.name === 'Base').linkedRecipeId, child.id);
   assert.equal(records.recipeVersions.find((version) => version.recipeId === main.id).snapshotItems[0].linkedRecipeId, child.id);
   assert.equal(state.requests[0].options.headers['x-goog-api-key'], 'test-key');
+  const body = state.dialogs[1].parts['.modal-body'];
+  assert.match(body.children[0].textContent, /"Main" calls for "Base".*"Base recipe"/);
+  const cards = body.children[1].children.slice(1);
+  assert.deepEqual(cards.map((card) => card.children[0].value), ['separate', 'combine', 'prepared']);
+  assert.equal(cards[0].children[0].checked, true);
+});
+
+test('choosing the prepared ingredient keeps it without saving the sub-recipe', async () => {
+  const state = harness(draft(), [sourceAnswers, { 'Choose an option': 'prepared' }]);
+  await state.window.KaPAiRecipeTest.start();
+  assert.equal(state.saved[0].listRecords.length, 1);
+  assert.ok(state.saved[0].listRecordItems.some((item) => item.name === 'Base'));
 });
 
 test('canceling a nested choice saves nothing', async () => {
@@ -182,10 +203,10 @@ test('combining preserves the original ingredient indexes and applies chosen qua
   input.subRecipes[0].instructions = [{ text: 'Base step', timer: null }];
   const state = harness(input, [
     sourceAnswers,
-    { 'How should this sub-recipe be handled?': 'combine' },
+    { 'Choose an option': 'combine' },
     { 'Instructions to keep (they may overlap)': 'child' },
     { 'Quantity (cup)': '3' },
-    { 'How should this sub-recipe be handled?': 'separate' },
+    { 'Choose an option': 'separate' },
     {}
   ]);
   await state.window.KaPAiRecipeTest.start();
@@ -225,6 +246,11 @@ test('unknown parent relationship creates an unlinked recipe and permits missing
   assert.equal(records.listRecordItems.find((item) => item.name === 'Base').linkedRecipeId, '');
   assert.equal(records.listRecordItems.find((item) => item.name === 'Base').quantityValue, null);
   assert.equal(records.recipeInstructions.length, 0);
+  const body = state.dialogs[1].parts['.modal-body'];
+  assert.match(body.children[0].textContent, /could not identify an ingredient/);
+  const cards = body.children[1].children.slice(1);
+  assert.deepEqual(cards.map((card) => card.children[0].value), ['separate', 'combine']);
+  assert.match(cards[0].children[1].children[1].textContent, /without an ingredient link/);
 });
 
 test('unfamiliar units require confirmation before they are created', async () => {
@@ -254,7 +280,7 @@ test('combining another sub-recipe does not replace an already linked ingredient
     sourceAnswers,
     {},
     {},
-    { 'How should this sub-recipe be handled?': 'combine' },
+    { 'Choose an option': 'combine' },
     {},
     {}
   ]);
