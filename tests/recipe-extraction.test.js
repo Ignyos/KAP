@@ -37,6 +37,15 @@ test('prompt includes inputs, contract, and source-only extraction instructions'
   assert.doesNotMatch(filePrompt, /Recipe URL:/);
 });
 
+test('unit-matching prompt includes unit names and guidance without changing the original harness', () => {
+  const units = [{ name: 'Tablespoon', abbreviation: 'tbsp' }, { name: 'Pinch', abbreviation: '' }];
+  const prompt = buildPrompt(url, [], units);
+  assert.ok(prompt.includes('Existing units: ' + JSON.stringify(units)));
+  assert.match(prompt, /Do not convert quantities or guess a match/);
+  assert.match(prompt, /Keep an unmatched source unit as written/);
+  assert.doesNotMatch(buildPrompt(url, []), /Existing units:/);
+});
+
 test('accepts missing optional measurements and preserves repeated entries', () => {
   const data = recipe();
   data.ingredients = [{ name: 'Beans' }, { name: 'Beans', quantityText: 'a pinch', unit: '' }];

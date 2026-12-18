@@ -21,14 +21,17 @@ const draft = () => ({
   }]
 });
 const sourceAnswers = { 'Gemini API key': 'test-key', 'Website URL': url };
+const captureLabel = 'Offer diagnostic download (includes the source, tags, units, and response; API key header is excluded)';
 
-function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', waitForFetch = null) {
+function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', waitForFetch = null, options = {}) {
   let nextId = 0;
   const alerts = [];
   const saved = [];
   const requests = [];
   const statuses = [];
   const dialogs = [];
+  const downloads = [];
+  let objectBlob;
   const names = {
     LIST_RECORDS: 'listRecords', LIST_RECORD_ITEMS: 'listRecordItems', RECIPE_VERSIONS: 'recipeVersions',
     RECIPE_INSTRUCTIONS: 'recipeInstructions', ITEMS: 'items', UNIT_OF_MEASURES: 'unitOfMeasures',
@@ -58,6 +61,7 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
     reportValidity() { return true; }
     focus() {}
     remove() { this.removed = true; }
+    click() { downloads.push({ blob: objectBlob, name: this.download }); }
   }
   function overlay() {
     const body = new Element('body');
@@ -77,6 +81,7 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
     removeEventListener() {},
     body: {
       appendChild(node) {
+        if (node.tag === 'a') return;
         if (!node.parts) {
           statuses.push(node);
           return;
@@ -100,6 +105,7 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
             const control = label.children[0];
             if (!control || !Object.hasOwn(answer, label.textContent)) continue;
             if (control.type === 'checkbox') control.checked = answer[label.textContent];
+            else if (control.type === 'file') control.files = [answer[label.textContent]];
             else control.value = answer[label.textContent];
             if (control.listeners.change) control.listeners.change();
           }
@@ -113,7 +119,8 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
     KaPIds: { NewId: () => 'id-' + (++nextId) },
     KaPDB: {
       isAiRecipeTest: true,
-      readAll: async (name) => name === names.UNIT_OF_MEASURES ? [{ id: 'cup', name: 'Cup', abbreviation: 'cup' }] : [],
+      readAll: async (name) => name === names.UNIT_OF_MEASURES
+        ? (options.units || [{ id: 'cup', name: 'Cup', abbreviation: 'cup' }]) : [],
       saveAiRecipeTestImport: async (expected, records) => saved.push(structuredClone(records))
     },
     KaPUI: { ShowAlert: async (alert) => alerts.push(alert) },
@@ -126,14 +133,96 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
   const fetch = async (target, options) => {
     requests.push({ target, options });
     if (waitForFetch) await waitForFetch;
-    return { ok: true, json: async () => ({ candidates: [{
+    const data = { candidates: [{
       finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(recipe) }] },
       urlContextMetadata: { urlMetadata: [{ retrievedUrl: url, urlRetrievalStatus: retrieval }] }
-    }] }) };
+    }] };
+    return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) };
   };
-  vm.runInNewContext(source, { window, document, fetch, URL, TextEncoder, console });
-  return { window, alerts, saved, requests, answers, statuses, dialogs };
+  class TestURL extends URL {}
+  TestURL.createObjectURL = (blob) => { objectBlob = blob; return 'blob:test'; };
+  TestURL.revokeObjectURL = () => {};
+  class FileReader {
+    readAsDataURL(file) { this.result = 'data:application/pdf;base64,' + file.data; this.onload(); }
+  }
+  vm.runInNewContext(source, { window, document, fetch: options.fetch || fetch, URL: TestURL, TextEncoder, Blob, FileReader, console });
+  return { window, alerts, saved, requests, answers, statuses, dialogs, downloads };
 }
+
+test('opt-in PDF diagnostic captures the complete request and response without the key', async () => {
+  const input = draft();
+  input.subRecipes = [];
+  input.recipe.name = 'Main test-key';
+  const state = harness(input, [
+    { ...sourceAnswers, Source: 'file', File: { name: 'recipe.pdf', size: 12, data: 'cGRmLWRhdGE=' },
+      [captureLabel]: true },
+    {}
+  ]);
+  await state.window.KaPAiRecipeTest.start();
+  assert.equal(state.downloads.length, 1);
+  const text = await state.downloads[0].blob.text();
+  assert.doesNotMatch(text, /test-key/);
+  const diagnostic = JSON.parse(text);
+  assert.equal(diagnostic.request.headers['x-goog-api-key'], '[redacted]');
+  assert.equal(JSON.parse(diagnostic.request.body).contents[0].parts[1].inlineData.data, 'cGRmLWRhdGE=');
+  assert.match(JSON.parse(diagnostic.request.body).contents[0].parts[0].text, /Existing units: \[{"name":"Cup","abbreviation":"cup"}\]/);
+  assert.equal(diagnostic.response.status, 200);
+  assert.match(diagnostic.response.body, /Main \\?\[redacted\\?\]/);
+  assert.equal(state.saved.length, 1);
+});
+
+test('diagnostic captures failed responses and skipping it does not suppress errors', async () => {
+  const captureAnswer = { ...sourceAnswers, [captureLabel]: true };
+  for (const skip of [false, true]) {
+    const state = harness(draft(), [captureAnswer, skip ? { cancel: true } : {}], undefined, null, {
+      fetch: async () => ({ ok: false, status: 403, text: async () => '{"error":"test-key"}' })
+    });
+    await state.window.KaPAiRecipeTest.start();
+    assert.equal(state.alerts.length, 1);
+    assert.equal(state.saved.length, 0);
+    assert.equal(state.downloads.length, skip ? 0 : 1);
+    if (!skip) {
+      const text = await state.downloads[0].blob.text();
+      assert.doesNotMatch(text, /test-key/);
+      assert.equal(JSON.parse(text).response.status, 403);
+    }
+  }
+});
+
+test('diagnostic preserves invalid response text and records network failures', async () => {
+  const captureAnswer = { ...sourceAnswers, [captureLabel]: true };
+  for (const networkFailure of [false, true]) {
+    const state = harness(draft(), [captureAnswer, {}], undefined, null, {
+      fetch: async () => {
+        if (networkFailure) throw new Error('offline test-key');
+        return { ok: true, status: 200, text: async () => 'not JSON' };
+      }
+    });
+    await state.window.KaPAiRecipeTest.start();
+    const text = await state.downloads[0].blob.text();
+    const response = JSON.parse(text).response;
+    assert.doesNotMatch(text, /test-key/);
+    assert.equal(response.status, networkFailure ? null : 200);
+    assert.equal(response.body, networkFailure ? null : 'not JSON');
+    if (networkFailure) assert.match(response.error, /offline \[redacted\]/);
+    assert.equal(state.alerts.length, 1);
+    assert.equal(state.saved.length, 0);
+  }
+});
+
+test('unit matching request sends names and abbreviations only and resolves the returned name locally', async () => {
+  const input = draft();
+  input.subRecipes = [];
+  input.ingredients = [{ ...ingredient('Oil'), unit: 'Tablespoon' }];
+  const units = [{ id: 'local-unit-id', name: 'Tablespoon', abbreviation: 'tbsp', isActive: true, key: 'local-key' }];
+  const state = harness(input, [sourceAnswers], undefined, null, { units });
+  await state.window.KaPAiRecipeTest.start();
+  const prompt = JSON.parse(state.requests[0].options.body).contents[0].parts[0].text;
+  assert.match(prompt, /Existing units: \[{"name":"Tablespoon","abbreviation":"tbsp"}\]/);
+  assert.doesNotMatch(prompt, /local-unit-id|local-key|isActive/);
+  assert.equal(state.saved[0].listRecordItems[0].unitOfMeasureId, 'local-unit-id');
+  assert.equal(state.saved[0].unitOfMeasures.length, 0);
+});
 
 test('processing status is shown until the request succeeds or fails', async () => {
   for (const shouldFail of [false, true]) {
@@ -172,6 +261,7 @@ test('separate linked recipes retain repeated ingredients and inherit the main a
   assert.equal(mainItems.find((item) => item.name === 'Base').linkedRecipeId, child.id);
   assert.equal(records.recipeVersions.find((version) => version.recipeId === main.id).snapshotItems[0].linkedRecipeId, child.id);
   assert.equal(state.requests[0].options.headers['x-goog-api-key'], 'test-key');
+  assert.equal(state.downloads.length, 0);
   const body = state.dialogs[1].parts['.modal-body'];
   assert.match(body.children[0].textContent, /"Main" calls for "Base".*"Base recipe"/);
   const cards = body.children[1].children.slice(1);

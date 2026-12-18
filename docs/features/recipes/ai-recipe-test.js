@@ -11,7 +11,7 @@
   var cancelled = {};
   var sessionKey = '';
 
-  function dialog(title, description, fields, confirmLabel) {
+  function dialog(title, description, fields, confirmLabel, onConfirm) {
     return new Promise(function (resolve) {
       var overlay = document.getElementById('modal-template').content.firstElementChild.cloneNode(true);
       var body = overlay.querySelector('.modal-body');
@@ -22,6 +22,7 @@
       overlay.querySelector('.modal-title').textContent = title;
       confirm.textContent = confirmLabel || 'Continue';
       confirm.classList.add('modal-button--primary');
+      if (onConfirm) cancel.textContent = 'Skip';
       var message = document.createElement('p');
       message.textContent = description;
       body.appendChild(message);
@@ -65,6 +66,11 @@
         label.style.display = 'block';
         var control = document.createElement(field.options ? 'select' : 'input');
         control.className = 'modal-input';
+        if (field.name === 'capture') {
+          label.className = 'ai-recipe-capture-option';
+          label.style.display = 'flex';
+          control.className = '';
+        }
         if (field.type === 'file') control.classList.add('ai-recipe-file-input');
         if (field.options) {
           field.options.forEach(function (option) {
@@ -124,12 +130,22 @@
           result[field.name] = field.type === 'checkbox' ? control.checked
             : field.type === 'file' ? control.files[0] || null : control.value;
         }
+        if (onConfirm) {
+          try {
+            onConfirm();
+          } catch (error) {
+            window.KaPUI.ShowAlert({ title: 'Diagnostic download failed',
+              message: 'Could not prepare the diagnostic download. Try again or skip the download.' });
+            return;
+          }
+        }
         close(result);
       });
       document.addEventListener('keydown', onKeyDown);
       document.body.appendChild(overlay);
       var first = body.querySelector('input, select');
       if (first) first.focus();
+      else confirm.focus();
     });
   }
 
@@ -169,7 +185,45 @@
     });
   }
 
-  async function extract(input, tags) {
+  function redactDiagnostic(value, apiKey) {
+    var secrets = [apiKey, encodeURIComponent(apiKey), JSON.stringify(apiKey).slice(1, -1)];
+    return secrets.reduce(function (text, secret) {
+      return secret ? text.split(secret).join('[redacted]') : text;
+    }, String(value));
+  }
+
+  function downloadDiagnostic(capture, apiKey) {
+    var diagnostic = {
+      request: {
+        url: redactDiagnostic(capture.request.url, apiKey),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': '[redacted]' },
+        body: redactDiagnostic(capture.request.body, apiKey)
+      },
+      response: capture.response && {
+        status: capture.response.status,
+        body: capture.response.body === null ? null : redactDiagnostic(capture.response.body, apiKey),
+        error: capture.response.error ? redactDiagnostic(capture.response.error, apiKey) : null
+      }
+    };
+    var blob = new Blob([JSON.stringify(diagnostic, null, 2)], { type: 'application/json' });
+    var objectUrl = URL.createObjectURL(blob);
+    try {
+      var link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = 'kap-ai-recipe-diagnostic.json';
+      document.body.appendChild(link);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+      }
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  async function extract(input, tags, units, capture) {
     var url = null;
     var file = null;
     var mimeType = null;
@@ -192,7 +246,7 @@
       }
     }
 
-    var parts = [{ text: window.RecipeExtraction.buildPrompt(url, tags) }];
+    var parts = [{ text: window.RecipeExtraction.buildPrompt(url, tags, units) }];
     if (file) parts.push({ inlineData: { mimeType: mimeType, data: await readFile(file) } });
     var body = { contents: [{ parts: parts }] };
     if (url) body.tools = [{ url_context: {} }];
@@ -200,21 +254,33 @@
     if (file && new TextEncoder().encode(payload).length > 20000000) {
       throw new Error('The encoded request exceeds 20 MB. Choose a smaller file.');
     }
+    var endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/'
+      + encodeURIComponent(input.model) + ':generateContent';
+    if (capture) capture.request = { url: endpoint, body: payload };
     var response;
     try {
-      response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'
-        + encodeURIComponent(input.model) + ':generateContent', {
+      response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': input.key },
         body: payload
       });
-    } catch (_error) {
+    } catch (error) {
+      if (capture) capture.response = { status: null, body: null, error: String(error && error.message || 'Request failed.') };
       throw new Error('Request to Google failed. Check your network connection and browser access to the Gemini API.');
     }
     var data;
     try {
-      data = await response.json();
-    } catch (_error) {
+      if (capture) {
+        capture.response = { status: response.status, body: null, error: null };
+        capture.response.body = await response.text();
+        data = JSON.parse(capture.response.body);
+      } else {
+        data = await response.json();
+      }
+    } catch (error) {
+      if (capture && capture.response.body === null) {
+        capture.response.error = String(error && error.message || 'Could not read the response body.');
+      }
       if (!response.ok) throw new Error(window.RecipeExtraction.formatApiError(response.status, null, input.key));
       throw new Error('Google returned an invalid JSON API response.');
     }
@@ -458,14 +524,15 @@
   async function start() {
     var input;
     try {
-      var source = await ask('AI recipe test', 'Use an original or authorized source. Your browser sends the website URL or entire file and existing tag names directly to Google. Google terms and charges may apply. The key stays in this tab\'s memory until the page reloads or the tab closes; it is not saved.', [
+      var source = await ask('AI recipe test', 'Use an original or authorized source. Your browser sends the website URL or entire file, existing tag names, and existing unit names and abbreviations directly to Google. Google terms and charges may apply. The key stays in this tab\'s memory until the page reloads or the tab closes; it is not saved.', [
         { name: 'key', label: 'Gemini API key', type: 'password', value: sessionKey, required: true },
         { name: 'model', label: 'Model ID', value: 'gemini-3.5-flash-lite', required: true },
         { name: 'source', label: 'Source', options: [
           { value: 'url', label: 'Website URL' }, { value: 'file', label: 'Local file' }
         ] },
         { name: 'url', label: 'Website URL', type: 'url', whenSource: 'url' },
-        { name: 'file', label: 'File', type: 'file', accept: '.txt,.pdf,.jpg,.jpeg,.png,.webp,.bmp', whenSource: 'file' }
+        { name: 'file', label: 'File', type: 'file', accept: '.txt,.pdf,.jpg,.jpeg,.png,.webp,.bmp', whenSource: 'file' },
+        { name: 'capture', label: 'Offer diagnostic download (includes the source, tags, units, and response; API key header is excluded)', type: 'checkbox' }
       ], 'Send to Google');
       input = source;
       input.key = input.key.trim();
@@ -475,13 +542,21 @@
       var expected = {};
       var processing = showProcessing();
       var extracted;
+      var capture = input.capture ? {} : null;
       try {
         expected[names.ITEMS] = await window.KaPDB.readAll(names.ITEMS);
         expected[names.UNIT_OF_MEASURES] = await window.KaPDB.readAll(names.UNIT_OF_MEASURES);
         expected[names.TAGS] = await window.KaPDB.readAll(names.TAGS);
-        extracted = await extract(input, expected[names.TAGS].map(function (tag) { return tag.name; }));
+        extracted = await extract(input, expected[names.TAGS].map(function (tag) { return tag.name; }),
+          expected[names.UNIT_OF_MEASURES].map(function (unit) {
+            return { name: unit.name, abbreviation: unit.abbreviation || '' };
+          }), capture);
       } finally {
         processing.remove();
+        if (capture && capture.request) {
+          await dialog('Download diagnostic?', 'The capture contains the complete request and response, including the source file or URL, existing tags, and unit names and abbreviations. The API key header is redacted. Review the file before sharing it.', [],
+            'Download', function () { downloadDiagnostic(capture, input.key); });
+        }
       }
       var author = String(extracted.draft.recipe.author || '').trim();
       if (!author) {

@@ -2830,6 +2830,19 @@ body.has-whats-new .tab-nav {
   text-align: center;
 }
 
+.ai-recipe-capture-option {
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  font-size: 0.9rem;
+}
+
+.ai-recipe-capture-option input {
+  order: -1;
+  margin: 0.2rem 0 0;
+  accent-color: var(--color-brand);
+}
+
 .ai-recipe-processing::before {
   content: "";
   width: 1.5rem;
