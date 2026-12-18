@@ -63,6 +63,7 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 - A later test of the revised response shape passed validation and reported successful retrieval. The user confirmed permission for automated use and reported that the authorship, sub-recipe relationship, ingredients, and instructions appeared accurate. The response kept the referenced main ingredient and supplied a valid index to it; the sub-recipe author was unknown.
 - A local test sent an authorized PDF to Gemini and returned a response that passed shape validation. The user considered the result adequate for an initial offering. The response grouped the main instructions into one step and contained no instruction timers; the sub-recipe author was unknown.
 - A local test sent an authorized PNG containing the complete sub-recipe instructions. Gemini returned an empty sub-recipe instruction list while placing related instructions under the main recipe, so validation rejected the response. A retry after clarifying the prompt still reported the same validation error; the user said the instructions looked good and considers the current results sufficient for an initial offering, with improvements deferred.
+- After unit names and abbreviations were added to the development UI request, the user tested a PDF and considered the results worthy of production. The user plans to test PNG and website sources next.
 - Broader extraction accuracy and browser access from the deployed application remain unverified. No model has been selected for the feature.
 
 ## Development Direction
@@ -84,7 +85,7 @@ The development-only UI test is available behind `?kap-ai-test=1` on `localhost`
 - Choices and matching are completed before a single database transaction creates recipes and related records. If local items, units, or tags change during the workflow, the import is canceled and must be restarted.
 - Detected sub-recipes are presented as described choices, with saving separately selected by default. When no parent ingredient is identified, the prepared-ingredient choice is unavailable and the separate recipe cannot be linked to an ingredient.
 - Links navigate to separate recipes without changing grocery lists. They remain in recipe-version snapshots; a deleted target is shown as unavailable. The test stores an author and source on the recipe, but the existing individual recipe export does not preserve the test author, source-file information, or recipe links.
-- Automated checks use synthetic responses and a mocked provider, not a live Gemini request. Live testing of this UI with an authorized source remains pending.
+- Automated checks use synthetic responses and a mocked provider, not a live Gemini request. The user has also tested a PDF through the development UI; PNG and website tests of the revised unit-matching request are planned.
 
 ## Proposed Response Contract
 Pending confirmation, use the following ID-free shape. The values illustrate types, not a recipe to import.
