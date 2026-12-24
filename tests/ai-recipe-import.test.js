@@ -121,6 +121,7 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
       isAiRecipeTest: true,
       readAll: async (name) => name === names.UNIT_OF_MEASURES
         ? (options.units || [{ id: 'cup', name: 'Cup', abbreviation: 'cup' }]) : [],
+      saveAiRecipeImport: async (expected, records) => saved.push(structuredClone(records)),
       saveAiRecipeTestImport: async (expected, records) => saved.push(structuredClone(records))
     },
     KaPUI: { ShowAlert: async (alert) => alerts.push(alert) },

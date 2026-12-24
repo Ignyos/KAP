@@ -507,8 +507,11 @@
   }
 
   async function handleRecipeAddSection() {
-    var aiAvailable = !!(window.KaPDB.isAiRecipeTest && window.KaPAiRecipeTest);
-    var choice = await window.KaPUI.ShowRecipeAddModal({ includeAi: aiAvailable });
+    var aiAvailable = !!window.KaPAiRecipeTest;
+    var choice = await window.KaPUI.ShowRecipeAddModal({
+      includeAi: aiAvailable,
+      aiTitle: window.KaPDB.isAiRecipeTest ? 'Create with AI (test)' : 'Create with AI'
+    });
     if (choice === 'new') {
       await handleNewSection('recipes');
     } else if (choice === 'import') {

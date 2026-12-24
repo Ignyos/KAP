@@ -3497,7 +3497,7 @@
       if (config.includeAi) {
         options.push({
           value: 'ai',
-          title: 'Create with AI (test)',
+          title: config.aiTitle || 'Create with AI',
           description: 'Use AI to import a recipe from a website or file.'
         });
       }

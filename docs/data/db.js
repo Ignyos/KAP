@@ -364,11 +364,7 @@
     });
   }
 
-  async function saveAiRecipeTestImport(expected, recordsByStore) {
-    if (!isAiRecipeTest) {
-      throw new Error('AI recipe imports are only available in the local test database.');
-    }
-
+  async function saveAiRecipeImport(expected, recordsByStore) {
     var names = window.KaPStores.STORE_NAMES;
     var checkedStores = [names.ITEMS, names.UNIT_OF_MEASURES, names.TAGS];
     var writeStores = [
@@ -417,6 +413,13 @@
       }
       throw error;
     }
+  }
+
+  async function saveAiRecipeTestImport(expected, recordsByStore) {
+    if (!isAiRecipeTest) {
+      throw new Error('AI recipe test imports are only available in the local test database.');
+    }
+    return saveAiRecipeImport(expected, recordsByStore);
   }
 
   function open() {
@@ -475,6 +478,7 @@
     removeHard: removeHard,
     clearStore: clearStore,
     replaceStores: replaceStores,
+    saveAiRecipeImport: saveAiRecipeImport,
     saveAiRecipeTestImport: saveAiRecipeTestImport,
     DB_VERSION: DATABASE_VERSION
   };

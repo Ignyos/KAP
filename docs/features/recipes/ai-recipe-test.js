@@ -1,5 +1,8 @@
 (function () {
-  if (!window.KaPDB.isAiRecipeTest) {
+  var hostname = String(window.location && window.location.hostname || '').toLowerCase();
+  var isLocalTest = window.KaPDB.isAiRecipeTest;
+  var isDeveloperHost = hostname === 'kap-dev.ignyos.com';
+  if (!isLocalTest && !isDeveloperHost) {
     return;
   }
 
@@ -524,7 +527,7 @@
   async function start() {
     var input;
     try {
-      var source = await ask('AI recipe test', 'Use an original or authorized source. Your browser sends the website URL or entire file, existing tag names, and existing unit names and abbreviations directly to Google. Google terms and charges may apply. The key stays in this tab\'s memory until the page reloads or the tab closes; it is not saved.', [
+      var source = await ask(isLocalTest ? 'AI recipe test' : 'Create with AI', 'Use an original or authorized source. Your browser sends the website URL or entire file, existing tag names, and existing unit names and abbreviations directly to Google. Google terms and charges may apply. The key stays in this tab\'s memory until the page reloads or the tab closes; it is not saved.', [
         { name: 'key', label: 'Gemini API key', type: 'password', value: sessionKey, required: true },
         { name: 'model', label: 'Model ID', value: 'gemini-3.5-flash-lite', required: true },
         { name: 'source', label: 'Source', options: [
@@ -567,7 +570,7 @@
       }
       var root = await makeTree(extracted.draft, author);
       var records = await createRecords(root, extracted.source, expected);
-      await window.KaPDB.saveAiRecipeTestImport(expected, records);
+      await window.KaPDB.saveAiRecipeImport(expected, records);
       window.KaPRouter.navigate('/recipe/' + root.id);
     } catch (error) {
       if (error === cancelled) return;

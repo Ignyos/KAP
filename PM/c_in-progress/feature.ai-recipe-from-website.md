@@ -76,6 +76,8 @@ KAP remains a static interface: the user's browser sends requests directly to Go
 
 The development-only UI test is available behind `?kap-ai-test=1` on `localhost` or `127.0.0.1`. It selects a separate `ignyos.kap.ai-recipe-test` IndexedDB database and displays a banner. This isolates IndexedDB records, not localStorage or other browser state; use a separate browser profile or origin for the test.
 
+The native Gemini workflow is available on the approved developer host, `kap-dev.ignyos.com`. It uses the normal KAP database and keeps the API key only in tab memory.
+
 - From the repository root, run `python -m http.server 8766 --bind 127.0.0.1 --directory docs`, then open `http://127.0.0.1:8766/?kap-ai-test=1` in the isolated profile. Stop the server with Ctrl+C when finished.
 - Choose **+** in Recipes, then **Create with AI (test)**. Enter the key in the application, not in chat. It remains in the tab's memory until reload or closure and is not stored. The selected URL or entire file, existing tag names, and unit names and abbreviations are sent directly to Google; provider terms and charges may apply.
 - A processing indicator remains visible while the request is prepared and Google responds; it closes before the next prompt or an error.
