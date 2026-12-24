@@ -88,6 +88,7 @@ The native Gemini workflow is available on the approved developer host, `kap-dev
 - Detected sub-recipes are presented as described choices, with saving separately selected by default. When no parent ingredient is identified, the prepared-ingredient choice is unavailable and the separate recipe cannot be linked to an ingredient.
 - Links navigate to separate recipes without changing grocery lists. They remain in recipe-version snapshots; a deleted target is shown as unavailable. The test stores an author and source on the recipe, but the existing individual recipe export does not preserve the test author, source-file information, or recipe links.
 - Automated checks use synthetic responses and a mocked provider, not a live Gemini request. The user has also tested a PDF through the development UI; PNG and website tests of the revised unit-matching request are planned.
+- The native Gemini workflow was added to the developer-host entry point behind `kap-dev.ignyos.com` while keeping the localhost test database isolated. The implementation also separates normal AI recipe imports from test-only database writes. Validation: 30 focused AI recipe tests pass.
 
 ## Proposed Response Contract
 Pending confirmation, use the following ID-free shape. The values illustrate types, not a recipe to import.
