@@ -72,8 +72,12 @@ function repository(t) {
   return f;
 }
 
-function invokeRepository(f, inputs, { changeDuringApproval = false, prState = 'MERGED' } = {}) {
+function invokeRepository(f, inputs, {
+  changeDuringApproval = false, prState = 'MERGED', initialPrState = 'OPEN', mergeable = 'MERGEABLE',
+  mergeStateStatus = 'CLEAN', existingPrUrl = null
+} = {}) {
   const quote = s => `'${s.replace(/'/g, "''")}'`;
+  const existingPrJson = JSON.stringify(existingPrUrl ? [{ url: existingPrUrl }] : []);
   const command = `
 $ErrorActionPreference = 'Stop'
 $global:answers = [Collections.Generic.Queue[string]]::new()
@@ -98,11 +102,17 @@ function gh {
   Add-Content -LiteralPath ${quote(path.join(f.remote, 'gh.log'))} -Value ($args -join ' ')
   $global:LASTEXITCODE = 0
   if ($args[1] -eq 'create') { return 'https://example.invalid/pr/1' }
+  if ($args[1] -eq 'list') { return ${quote(existingPrJson)} }
   if ($args[1] -eq 'merge') {
     $head = & git rev-parse feature/test
     & git --git-dir ${quote(f.remote)} update-ref refs/heads/dev $head
   }
-  if ($args[1] -eq 'view') { return ${quote(prState)} }
+  if ($args[1] -eq 'view') {
+    if ($args -contains 'state,mergeable,mergeStateStatus') {
+      return (@{ state = ${quote(initialPrState)}; mergeable = ${quote(mergeable)}; mergeStateStatus = ${quote(mergeStateStatus)} } | ConvertTo-Json -Compress)
+    }
+    return ${quote(prState)}
+  }
 }
 & .\\pm-workflow.ps1
 `;
@@ -311,7 +321,7 @@ test('suggested prompt rejects Enter as approval and No exits without displaying
   const result = invoke(f, ['', 'n'], 'feature/test', true);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Status: clean working tree/);
-  assert.match(result.stdout, /Promote this branch to dev for testing/);
+  assert.match(result.stdout, /Promote this branch to dev through a pull request/);
   assert.match(result.stdout, /Choose Yes, No, or Other explicitly/);
   assert.doesNotMatch(result.stdout, /Choose an action/);
 });
@@ -331,9 +341,9 @@ test('shared branches explain choices without trying to match a task', t => {
     const result = invoke(f, ['n'], branch, true);
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stdout, /No unique task|Task: feature.test/);
-    assert.match(result.stdout, /\[N\] Exit without taking action/);
-    assert.match(result.stdout, /\[O\] Task management and other actions/);
-    assert.match(result.stdout, branch === 'dev' ? /\[Y\] Publish dev for testing/ : /\[Y\] Run production release/);
+    assert.match(result.stdout, /\[N\]o:.*Exit without taking action/);
+    assert.match(result.stdout, /\[O\]ther:.*Task management and other actions/);
+    assert.match(result.stdout, branch === 'dev' ? /\[Y\]es:.*Publish dev for testing/ : /\[Y\]es:.*Run production release/);
   }
 });
 
@@ -415,7 +425,7 @@ test('approved PR promotion switches to dev and separately approves the In revie
   fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
   git(f, ['add', '--all']);
   git(f, ['commit', '-m', 'test implementation']);
-  const result = invokeRepository(f, ['y', 'n', 'y', 'y', 'y']);
+  const result = invokeRepository(f, ['y', 'n', 'y', 'y', 'y', 'y']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(git(f, ['branch', '--show-current']), 'dev');
   assert.equal(fs.existsSync(f.task), false);
@@ -440,7 +450,8 @@ test('conflicting promotion stops before approval or any PR creation', t => {
   const result = invokeRepository(f, ['y', 'n']);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Promotion conflict check failed/);
-  assert.equal(fs.existsSync(path.join(f.remote, 'gh.log')), false);
+  const log = fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8');
+  assert.doesNotMatch(log, /pr create|pr merge|push --set-upstream/);
   assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
 });
 
@@ -463,18 +474,56 @@ test('declining promotion does not push the working branch or create a PR', t =>
   const result = invokeRepository(f, ['y', 'n', 'n']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(git(f, ['ls-remote', '--heads', 'origin', 'feature/test']), '');
-  assert.equal(fs.existsSync(path.join(f.remote, 'gh.log')), false);
+  const log = fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8');
+  assert.doesNotMatch(log, /pr create|push --set-upstream/);
 });
 
-test('unconfirmed PR merge does not move the task or switch to dev', t => {
+test('declining the separate merge confirmation leaves the PR open and task in progress', t => {
   const f = repository(t);
   fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
   git(f, ['add', '--all']);
   git(f, ['commit', '-m', 'test implementation']);
-  const result = invokeRepository(f, ['y', 'n', 'y'], { prState: 'OPEN' });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /PR merge is not confirmed/);
+  const result = invokeRepository(f, ['y', 'n', 'y', 'n'], { prState: 'OPEN' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /PR remains open for review/);
+  assert.doesNotMatch(fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8'), /pr merge/);
   assert.equal(fs.existsSync(f.task), true);
+  assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
+});
+
+test('GitHub mergeability state prevents merge and provides a resumption path', t => {
+  const f = repository(t);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'test implementation']);
+  const result = invokeRepository(f, ['y', 'n', 'y'], {
+    prState: 'OPEN', mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY'
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /mergeable: CONFLICTING; merge state: DIRTY/);
+  assert.match(result.stdout, /Rerun PM Workflow when GitHub reports it ready; the existing PR will be reused/);
+  assert.doesNotMatch(fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8'), /pr merge/);
+  assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
+  assert.equal(fs.existsSync(f.task), true);
+});
+
+test('resuming an existing PR does not create a duplicate pull request', t => {
+  const f = repository(t);
+  fs.writeFileSync(path.join(f.root, 'new.txt'), 'new work\n');
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'test implementation']);
+  const created = invokeRepository(f, ['y', 'n', 'y'], {
+    prState: 'OPEN', mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN'
+  });
+  assert.equal(created.status, 0, created.stderr || created.stdout);
+
+  const resumed = invokeRepository(f, ['y', 'y', 'n'], {
+    prState: 'OPEN', existingPrUrl: 'https://example.invalid/pr/1'
+  });
+  assert.equal(resumed.status, 0, resumed.stderr || resumed.stdout);
+  assert.match(resumed.stdout, /Resuming promotion with the existing PR/);
+  assert.match(resumed.stdout, /PR remains open for review/);
+  assert.equal((fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8').match(/pr create/g) || []).length, 1);
   assert.equal(git(f, ['branch', '--show-current']), 'feature/test');
 });
 
@@ -493,6 +542,7 @@ test('a reviewed notice is committed on the working branch before promotion appr
   assert.equal(git(f, ['log', '-1', '--format=%s']), 'docs: add feature notice');
   assert.equal(git(f, ['status', '--short']), '');
   assert.equal(git(f, ['ls-remote', '--heads', 'origin', 'feature/test']), '');
+  assert.doesNotMatch(fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8'), /push --set-upstream|pr create/);
 });
 
 test('declining notice creation leaves the working branch unchanged', t => {
@@ -506,7 +556,25 @@ test('declining notice creation leaves the working branch unchanged', t => {
   assert.equal(git(f, ['rev-parse', 'HEAD']), head);
   assert.equal(fs.readFileSync(path.join(f.root, 'docs', 'whats-new.json'), 'utf8'), '[]\n');
   assert.equal(git(f, ['status', '--short']), '');
-  assert.equal(fs.existsSync(path.join(f.remote, 'gh.log')), false);
+  assert.doesNotMatch(fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8'), /push --set-upstream|pr create/);
+});
+
+test('duplicate notice requires explicit confirmation before it is added', t => {
+  const f = repository(t);
+  const noticePath = path.join(f.root, 'docs', 'whats-new.json');
+  fs.writeFileSync(noticePath, JSON.stringify([{
+    id: '20261201000000', type: 'new-feature', title: 'Already announced', message: 'Existing message.'
+  }]));
+  git(f, ['add', '--all']);
+  git(f, ['commit', '-m', 'add existing notice']);
+  const head = git(f, ['rev-parse', 'HEAD']);
+  const result = invokeRepository(f, ['y', 'y', 'Already announced', 'Existing message.', 'n']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /same title and message already exists/);
+  assert.match(result.stdout, /Duplicate notice skipped/);
+  assert.equal(git(f, ['rev-parse', 'HEAD']), head);
+  assert.equal(JSON.parse(fs.readFileSync(noticePath, 'utf8')).length, 1);
+  assert.doesNotMatch(fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8'), /push --set-upstream|pr create/);
 });
 
 test('notice warnings can stop promotion after the notice is committed', t => {
@@ -521,5 +589,5 @@ test('notice warnings can stop promotion after the notice is committed', t => {
   assert.match(result.stdout, /notice commit remains on the working branch/);
   assert.equal(JSON.parse(fs.readFileSync(noticePath, 'utf8')).length, 2);
   assert.equal(git(f, ['log', '-1', '--format=%s']), 'docs: add feature notice');
-  assert.equal(fs.existsSync(path.join(f.remote, 'gh.log')), false);
+  assert.doesNotMatch(fs.readFileSync(path.join(f.remote, 'gh.log'), 'utf8'), /push --set-upstream|pr create/);
 });

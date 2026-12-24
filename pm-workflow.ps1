@@ -92,6 +92,22 @@ function Invoke-PMGitHub {
   ($output -join "`n").Trim()
 }
 
+function Get-PMOpenPromotionPullRequest {
+  param([string]$Branch)
+  $json = Invoke-PMGitHub @('pr', 'list', '--head', $Branch, '--base', 'dev', '--state', 'open', '--json', 'url', '--limit', '2')
+  try {
+    $pullRequests = @(ConvertFrom-Json -InputObject $json -ErrorAction Stop)
+  }
+  catch {
+    throw "Could not read open pull requests for '$Branch': $($_.Exception.Message)"
+  }
+  if ($pullRequests.Count -gt 1) { throw "More than one open PR targets dev from '$Branch'; inspect GitHub before continuing." }
+  if ($pullRequests.Count -eq 0) { return $null }
+  $url = $pullRequests[0].url
+  if ($url -notmatch '^https://\S+$') { throw "GitHub returned an invalid PR URL for '$Branch': $url" }
+  $url
+}
+
 function Select-PMTask {
   param([object[]]$Tasks)
   $index = Select-PMOption -Prompt 'Choose the task for this work' -Options @(
@@ -183,7 +199,8 @@ function Invoke-PMNoticePreparation {
   Show-WhatsNewReview -Review $review
   $hasWarnings = $review.Warnings.Count -gt 0
 
-  if (Confirm-PMAction 'Add a new feature notice on this working branch?') {
+  Write-Host "Optional: add a What's New notice to this branch. Say No to skip; the PR can proceed without a notice."
+  if (Confirm-PMAction "Add a What's New notice?") {
     if ($null -eq $review.Notices) {
       Write-Warning 'The notice file must be a readable JSON array before a notice can be added. Fix it and retry.'
       return $false
@@ -207,6 +224,7 @@ function Invoke-PMNoticePreparation {
     foreach ($warning in $proposedReview.Warnings) { Write-Warning $warning }
     $hasWarnings = $hasWarnings -or $proposedReview.Warnings.Count -gt 0
 
+    $existing = @($review.Notices)
     $baseText = & git show "${Base}:docs/whats-new.json" 2>&1
     if ($LASTEXITCODE -ne 0) {
       Write-Warning 'Unable to compare the notice ID with origin/dev; review published notice history manually.'
@@ -221,7 +239,7 @@ function Invoke-PMNoticePreparation {
         $hasWarnings = $true
       }
       else {
-        $existing = @($review.Notices) + @($baseReview.Notices)
+        $existing += @($baseReview.Notices)
         foreach ($entry in $existing) {
           if ($entry -is [System.Collections.IDictionary] -and $entry['id'] -is [string] -and
               [string]::CompareOrdinal($id, $entry['id']) -le 0) {
@@ -230,6 +248,18 @@ function Invoke-PMNoticePreparation {
             break
           }
         }
+      }
+    }
+    $duplicates = @($existing | Where-Object {
+      $_ -is [System.Collections.IDictionary] -and
+      $_['title'] -is [string] -and $_['message'] -is [string] -and
+      $_['title'].Trim() -eq $title.Trim() -and $_['message'].Trim() -eq $message.Trim()
+    })
+    if ($duplicates.Count) {
+      Write-Warning 'A notice with the same title and message already exists on this branch or origin/dev.'
+      if (-not (Confirm-PMAction 'Add another copy of this notice anyway?')) {
+        Write-Host 'Duplicate notice skipped; no notice was written.'
+        return $false
       }
     }
     Write-Host 'Removed notices and browser dismissal histories cannot be checked here; review previously published IDs.'
@@ -284,7 +314,14 @@ function Invoke-PMPromotion {
     return
   }
   if ($LASTEXITCODE -ne 1) { throw 'Unable to compare the working branch with origin/dev.' }
-  if (-not (Invoke-PMNoticePreparation -RootPath $RootPath -Branch $Branch -Head $head -Base $base)) { return }
+  $pr = Get-PMOpenPromotionPullRequest -Branch $Branch
+  if ($pr) {
+    Write-Host "Found an open PR for this branch: $pr"
+    Write-Host 'Resuming promotion with the existing PR; notice creation is skipped.'
+  }
+  elseif (-not (Invoke-PMNoticePreparation -RootPath $RootPath -Branch $Branch -Head $head -Base $base)) {
+    return
+  }
   $context = Get-PMContext
   if ($context.Branch -ne $Branch -or $context.Status.Count) {
     throw 'Working branch changed during notice preparation; promotion stopped.'
@@ -292,12 +329,20 @@ function Invoke-PMPromotion {
   $head = Invoke-PMGit @('rev-parse', 'HEAD')
   $conflicts = & git merge-tree --write-tree $base $head 2>&1
   if ($LASTEXITCODE -ne 0) {
-    throw "Promotion conflict check failed. No branch was pushed or PR created:`n$($conflicts -join "`n")"
+    $nextStep = if ($pr) { "No branch updates were pushed; the existing PR remains open: $pr" }
+    else { 'No branch was pushed or PR created.' }
+    throw "Promotion conflict check failed. $nextStep`n$($conflicts -join "`n")"
   }
   Write-Host (Invoke-PMGit @('log', '--oneline', "$base..$head"))
   Write-Host (Invoke-PMGit @('diff', '--stat', "$base...$head"))
-  if (-not (Confirm-PMAction "Push '$Branch', create a PR into dev, and merge it after this clean conflict check?")) {
-    Write-Host 'Promotion declined; nothing was pushed or merged.'
+  $pushPrompt = if ($pr) {
+    "Push updates to the existing PR for '$Branch' and check whether GitHub allows it to merge?"
+  }
+  else {
+    "Push '$Branch' and create a PR into dev? The workflow will only offer to merge if GitHub reports the PR ready."
+  }
+  if (-not (Confirm-PMAction $pushPrompt)) {
+    Write-Host 'Promotion declined; no branch updates were pushed.'
     return
   }
   $current = Get-PMContext
@@ -309,14 +354,49 @@ function Invoke-PMPromotion {
     throw 'origin/dev changed during approval; check conflicts and review again.'
   }
   Invoke-PMGit @('push', '--set-upstream', 'origin', $Branch) | Out-Host
-  $pr = Invoke-PMGitHub @('pr', 'create', '--base', 'dev', '--head', $Branch,
-    '--title', "Promote $($Task.Name) to dev", '--body', "Promote branch $Branch for testing. Task: $([IO.Path]::GetRelativePath($RootPath, $Task.Path)).")
-  if ($pr -notmatch '^https://\S+$') { throw "PR creation did not return a URL. Inspect GitHub before retrying: $pr" }
+  if (-not $pr) {
+    $pr = Invoke-PMGitHub @('pr', 'create', '--base', 'dev', '--head', $Branch,
+      '--title', "Promote $($Task.Name) to dev", '--body', "Promote branch $Branch for testing. Task: $([IO.Path]::GetRelativePath($RootPath, $Task.Path)).")
+    if ($pr -notmatch '^https://\S+$') { throw "PR creation did not return a URL. Inspect GitHub before retrying: $pr" }
+  }
   Invoke-PMGit @('fetch', 'origin', 'dev') | Out-Host
   if ((Invoke-PMGit @('rev-parse', 'origin/dev')) -ne $base) {
-    throw "origin/dev changed after PR creation. Review $pr before merging."
+    throw "origin/dev changed after opening the PR. Review $pr before merging."
   }
-  Invoke-PMGitHub @('pr', 'merge', $pr, '--merge', '--match-head-commit', $head) | Out-Host
+  Write-Host "Pull request: $pr" -ForegroundColor Cyan
+  $pullRequestJson = Invoke-PMGitHub @('pr', 'view', $pr, '--json', 'state,mergeable,mergeStateStatus')
+  try {
+    $pullRequest = ConvertFrom-Json -InputObject $pullRequestJson -ErrorAction Stop
+  }
+  catch {
+    throw "Could not read the state of $pr`: $($_.Exception.Message)"
+  }
+  if ($pullRequest -isnot [pscustomobject] -or $pullRequest.state -notin @('OPEN', 'CLOSED', 'MERGED') -or
+      ($pullRequest.state -eq 'OPEN' -and
+        ([string]::IsNullOrWhiteSpace($pullRequest.mergeable) -or [string]::IsNullOrWhiteSpace($pullRequest.mergeStateStatus)))) {
+    throw "GitHub returned incomplete pull-request state for $pr. Inspect the PR before retrying."
+  }
+  if ($pullRequest.state -eq 'MERGED') {
+    Write-Host 'GitHub reports that this PR is already merged.' -ForegroundColor Green
+  }
+  elseif ($pullRequest.state -ne 'OPEN') {
+    Write-Warning "This PR is $($pullRequest.state). No merge was attempted; review it at $pr."
+    return
+  }
+  elseif ($pullRequest.mergeable -ne 'MERGEABLE' -or $pullRequest.mergeStateStatus -ne 'CLEAN') {
+    Write-Warning "GitHub does not report this PR ready to merge (mergeable: $($pullRequest.mergeable); merge state: $($pullRequest.mergeStateStatus)). No merge was attempted."
+    Write-Host "The PR remains open: $pr"
+    Write-Host 'Check the PR for conflicts, reviews, or checks. Rerun PM Workflow when GitHub reports it ready; the existing PR will be reused.'
+    return
+  }
+  elseif (-not (Confirm-PMAction "GitHub reports this PR mergeable and ready. Merge it into dev now?")) {
+    Write-Host "The PR remains open for review: $pr"
+    return
+  }
+  if ($pullRequest.state -eq 'OPEN') {
+    Write-Host "Merging $pr into dev..." -ForegroundColor Cyan
+    Invoke-PMGitHub @('pr', 'merge', $pr, '--merge', '--match-head-commit', $head) | Out-Host
+  }
   if ((Invoke-PMGitHub @('pr', 'view', $pr, '--json', 'state', '--jq', '.state')) -ne 'MERGED') {
     throw "PR merge is not confirmed. Check $pr before retrying."
   }
@@ -455,13 +535,13 @@ function Invoke-PMWorkflow {
     elseif ($context.Branch -eq 'dev') { 'Publish dev for testing?' }
     elseif ($context.Branch -eq 'main') { 'Prepare a production release?' }
     elseif (-not $context.Branch) { 'Detached HEAD: open the full menu?' }
-    else { 'Promote this branch to dev for testing?' }
+    else { 'Promote this branch to dev through a pull request?' }
     Write-PMBanner $suggestion
     $yesDescription = if ($needsCommit) { 'Prepare an AI commit message and task notes, then review the commit' }
     elseif ($context.Branch -eq 'dev') { 'Publish dev for testing (build, commit, push)' }
     elseif ($context.Branch -eq 'main') { 'Run production release (prepare files, commit, tag, push)' }
     elseif (-not $context.Branch) { 'Open task management and other actions' }
-    else { 'Review promotion to dev through a PR (push, create, merge)' }
+    else { 'Push branch, open/reuse PR; merge only when GitHub is ready and you approve' }
     Write-Host "[Y]es:   $yesDescription"
     Write-Host '[N]o:    Exit without taking action'
     Write-Host '[O]ther: Task management and other actions (including changing task status)'

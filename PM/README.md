@@ -70,14 +70,20 @@ After an approved commit, the script reassesses the tree and offers publishing
 on clean dev or promotion on a clean working branch, with separate approval.
 Main retains its existing release preparation flow.
 
-On a clean working branch, the suggestion promotes to dev through GitHub CLI:
-fetch origin/dev, optionally create and commit a reviewed notice on the working
-branch, check conflicts, then request separate approval before pushing
-the branch and creating/merging a PR. After a confirmed merge, local dev is
-fast-forwarded to origin/dev. The script then offers moving the task to In review,
-followed by separate approval to commit and push the status update. A failure or
-declined status update does not undo the PR merge. Diverged local dev stops the
-workflow rather than resetting it.
+On a clean working branch, the suggestion explains that promotion opens a PR to
+dev. The workflow checks for an existing open PR from the branch and reuses it
+when resuming; it does not offer another notice on that path. Otherwise, it
+offers an optional What's New notice, compares its title and message with
+notices on the branch and origin/dev, and requires separate confirmation before
+adding a duplicate. After a local conflict check, it asks before pushing the
+branch and creating or updating the PR. It shows the PR URL and checks GitHub's
+merge state. It offers a separate merge confirmation only when GitHub reports
+the PR mergeable and ready; otherwise, it leaves the PR open, explains the
+reported state, and can resume the same PR on a later run. After a confirmed
+merge, local dev is fast-forwarded to origin/dev. The script then offers moving
+the task to In review, followed by separate approval to commit and push the
+status update. A failure or declined status update does not undo the PR merge.
+Diverged local dev stops the workflow rather than resetting it.
 
 Status moves require confirmation, update relative inline Markdown links to the
 task, and do not commit, push, or merge. When a task with no assigned branch is
