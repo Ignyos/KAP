@@ -92,20 +92,42 @@ function Invoke-PMGitHub {
   ($output -join "`n").Trim()
 }
 
-function Get-PMOpenPromotionPullRequest {
+function Get-PMPromotionPullRequests {
   param([string]$Branch)
-  $json = Invoke-PMGitHub @('pr', 'list', '--head', $Branch, '--base', 'dev', '--state', 'open', '--json', 'url', '--limit', '2')
+  $json = Invoke-PMGitHub @('pr', 'list', '--head', $Branch, '--base', 'dev', '--state', 'all',
+    '--json', 'number,url,state,headRefOid,mergeCommit', '--limit', '100')
   try {
     $pullRequests = @(ConvertFrom-Json -InputObject $json -ErrorAction Stop)
   }
   catch {
     throw "Could not read open pull requests for '$Branch': $($_.Exception.Message)"
   }
-  if ($pullRequests.Count -gt 1) { throw "More than one open PR targets dev from '$Branch'; inspect GitHub before continuing." }
-  if ($pullRequests.Count -eq 0) { return $null }
-  $url = $pullRequests[0].url
-  if ($url -notmatch '^https://\S+$') { throw "GitHub returned an invalid PR URL for '$Branch': $url" }
-  $url
+  foreach ($pullRequest in $pullRequests) {
+    if ($pullRequest.url -notmatch '^https://\S+$' -or
+        $pullRequest.state -notin @('OPEN', 'CLOSED', 'MERGED') -or
+        $pullRequest.headRefOid -notmatch '^[0-9a-f]{40}$') {
+      throw "GitHub returned incomplete PR data for '$Branch'; inspect GitHub before continuing."
+    }
+  }
+  return $pullRequests | Sort-Object -Property number -Descending
+}
+
+function Assert-PMMergedPullRequest {
+  param([string]$Pr, [string]$Head)
+  $json = Invoke-PMGitHub @('pr', 'view', $Pr, '--json', 'state,headRefOid,mergeCommit')
+  try {
+    $pullRequest = ConvertFrom-Json -InputObject $json -ErrorAction Stop
+  }
+  catch {
+    throw "Cannot read promotion state for ${Pr}: $($_.Exception.Message)"
+  }
+  if ($pullRequest.state -ne 'MERGED' -or $pullRequest.headRefOid -ne $Head -or
+      $null -eq $pullRequest.mergeCommit -or $pullRequest.mergeCommit.oid -notmatch '^[0-9a-f]{40}$') {
+    throw "The merged PR does not match the branch head being promoted. Inspect $Pr."
+  }
+  Invoke-PMGit @('fetch', 'origin', 'dev') | Out-Host
+  & git merge-base --is-ancestor $pullRequest.mergeCommit.oid origin/dev
+  if ($LASTEXITCODE -ne 0) { throw "The PR merge is not present on origin/dev. Inspect $Pr." }
 }
 
 function Select-PMTask {
@@ -124,6 +146,40 @@ function Get-PMChangeFingerprint {
     $parts += "$file $((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash)"
   }
   $parts -join "`n"
+}
+
+function Get-PMPromotionRecoveryPath {
+  Invoke-PMGit @('rev-parse', '--git-path', 'kap-pm-promotion.json')
+}
+
+function Read-PMPromotionRecovery {
+  $path = Get-PMPromotionRecoveryPath
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+  try {
+    $recovery = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -ErrorAction Stop
+  }
+  catch {
+    throw "Cannot read promotion recovery information at $path. Review it before continuing: $($_.Exception.Message)"
+  }
+  if ($recovery -isnot [pscustomobject] -or
+      [string]::IsNullOrWhiteSpace($recovery.TaskName) -or
+      [string]::IsNullOrWhiteSpace($recovery.Branch) -or
+      $recovery.Pr -notmatch '^https://\S+$' -or
+      $recovery.Head -notmatch '^[0-9a-f]{40}$') {
+    throw "Invalid promotion recovery information at $path. Review it before continuing."
+  }
+  $recovery
+}
+
+function Save-PMPromotionRecovery {
+  param([object]$Recovery)
+  $existing = Read-PMPromotionRecovery
+  if ($null -ne $existing -and
+      ($existing.TaskName -ne $Recovery.TaskName -or $existing.Branch -ne $Recovery.Branch -or
+       $existing.Pr -ne $Recovery.Pr -or $existing.Head -ne $Recovery.Head)) {
+    throw "Another promotion has unfinished follow-up: $($existing.Pr). Complete it before continuing."
+  }
+  ConvertTo-Json -InputObject $Recovery | Set-Content -LiteralPath (Get-PMPromotionRecoveryPath) -Encoding utf8
 }
 
 function Invoke-PMCommit {
@@ -308,13 +364,40 @@ function Invoke-PMPromotion {
   Invoke-PMGit @('fetch', 'origin', 'dev') | Out-Host
   $head = Invoke-PMGit @('rev-parse', 'HEAD')
   $base = Invoke-PMGit @('rev-parse', 'origin/dev')
+  $recovery = Read-PMPromotionRecovery
+  if ($null -ne $recovery -and
+      ($recovery.Branch -ne $Branch -or $recovery.TaskName -ne $Task.Name -or $recovery.Head -ne $head)) {
+    throw "Another promotion has unfinished follow-up: $($recovery.Pr). Complete it before continuing."
+  }
+  $pullRequests = @(Get-PMPromotionPullRequests -Branch $Branch)
+  $open = @($pullRequests | Where-Object { $_.state -eq 'OPEN' })
+  if ($open.Count -gt 1) { throw "More than one open PR targets dev from '$Branch'; inspect GitHub before continuing." }
+  $pr = if ($open.Count) { $open[0].url } else { $null }
+  $matching = @($pullRequests | Where-Object { $_.headRefOid -eq $head -and $_.state -ne 'OPEN' })
+  if (-not $pr -and $matching.Count -gt 0) {
+    $previous = $matching[0]
+    if ($previous.state -eq 'CLOSED') {
+      Write-Warning "The PR for this branch head was closed without merging: $($previous.url)"
+      Write-Host 'Review or reopen it in GitHub before starting another promotion; no changes were made.'
+      return
+    }
+    if ($null -eq $previous.mergeCommit -or $previous.mergeCommit.oid -notmatch '^[0-9a-f]{40}$') {
+      throw "GitHub did not provide the merge commit for $($previous.url); inspect the PR before continuing."
+    }
+    & git merge-base --is-ancestor $previous.mergeCommit.oid $base
+    if ($LASTEXITCODE -ne 0) {
+      throw "The merged PR $($previous.url) is not confirmed on origin/dev; inspect GitHub and dev before continuing."
+    }
+    Write-Host "Found the merged PR for this branch head: $($previous.url)"
+    Complete-PMPromotion -RootPath $RootPath -Task $Task -Branch $Branch -Statuses $Statuses -Pr $previous.url
+    return
+  }
   & git merge-base --is-ancestor $head $base
   if ($LASTEXITCODE -eq 0) {
-    Write-Host 'origin/dev already contains this branch; no promotion is needed.'
+    Write-Warning 'origin/dev contains this branch, but no matching merged PR was found. Check the task status and PR history manually.'
     return
   }
   if ($LASTEXITCODE -ne 1) { throw 'Unable to compare the working branch with origin/dev.' }
-  $pr = Get-PMOpenPromotionPullRequest -Branch $Branch
   if ($pr) {
     Write-Host "Found an open PR for this branch: $pr"
     Write-Host 'Resuming promotion with the existing PR; notice creation is skipped.'
@@ -400,21 +483,52 @@ function Invoke-PMPromotion {
   if ((Invoke-PMGitHub @('pr', 'view', $pr, '--json', 'state', '--jq', '.state')) -ne 'MERGED') {
     throw "PR merge is not confirmed. Check $pr before retrying."
   }
-  Write-Host "Promotion merged: $pr" -ForegroundColor Green
-  Invoke-PMGit @('fetch', 'origin', 'dev') | Out-Host
+  Complete-PMPromotion -RootPath $RootPath -Task $Task -Branch $Branch -Statuses $Statuses -Pr $pr
+}
+
+function Complete-PMPromotion {
+  param([string]$RootPath, [object]$Task, [string]$Branch, [object[]]$Statuses, [string]$Pr)
+  $head = Invoke-PMGit @('rev-parse', 'HEAD')
+  Assert-PMMergedPullRequest -Pr $Pr -Head $head
+  Write-Host "Promotion merged: $Pr" -ForegroundColor Green
   $current = Get-PMContext
-  if ($current.Branch -ne $Branch -or $current.Status.Count) {
+  if ($current.Branch -ne $Branch -or $current.Status.Count -or (Invoke-PMGit @('rev-parse', 'HEAD')) -ne $head) {
     throw 'Repository changed after the PR merge. Promotion succeeded; update local dev and task status manually.'
   }
+  $recovery = [pscustomobject]@{
+    TaskName = $Task.Name
+    Branch = $Branch
+    Pr = $Pr
+    Head = $head
+  }
+  Save-PMPromotionRecovery -Recovery $recovery
   Invoke-PMGit @('merge-base', '--is-ancestor', 'dev', 'origin/dev') | Out-Null
   Invoke-PMGit @('switch', 'dev') | Out-Host
   Invoke-PMGit @('merge', '--ff-only', 'origin/dev') | Out-Host
+  Complete-PMPromotionOnDev -RootPath $RootPath -Recovery $recovery -Statuses $Statuses
+}
+
+function Complete-PMPromotionOnDev {
+  param([string]$RootPath, [object]$Recovery, [object[]]$Statuses)
   if ((Get-PMContext).Status.Count) { throw 'dev is not clean; task-status update stopped.' }
   $devTasks = @(Get-PMTasks -RootPath $RootPath -Statuses $Statuses)
-  $matching = @($devTasks | Where-Object { $_.Name -eq $Task.Name })
+  $matching = @($devTasks | Where-Object { $_.Name -eq $Recovery.TaskName })
   if ($matching.Count -ne 1) { throw 'Cannot uniquely locate the promoted task on dev; update its status manually.' }
   $promotedTask = $matching[0]
-  if ($promotedTask.Status -eq 'd_in-review') { return }
+  if ($promotedTask.Status -eq 'd_in-review') {
+    & git cat-file -e "origin/dev:PM/d_in-review/$($promotedTask.Name).md" 2>$null
+    if ($LASTEXITCODE -eq 0) {
+      Remove-Item -LiteralPath (Get-PMPromotionRecoveryPath)
+      Write-Host 'The task is already In review on origin/dev; promotion follow-up is complete.'
+    }
+    else {
+      Write-Warning 'The task is In review locally but not on origin/dev. Review local commits and push the task-status update when ready.'
+    }
+    return
+  }
+  if ($promotedTask.Status -ne 'c_in-progress') {
+    throw "The task is $($promotedTask.Status), not In progress. Review its status before continuing."
+  }
   $review = $Statuses | Where-Object { $_.Folder -eq 'd_in-review' }
   Move-PMTask -RootPath $RootPath -Task $promotedTask -Destination $review
   if (Test-Path -LiteralPath $promotedTask.Path) { return }
@@ -429,9 +543,22 @@ function Invoke-PMPromotion {
     throw 'Repository changed during status approval; status commit stopped.'
   }
   Invoke-PMGit @('add', '--all') | Out-Host
-  Invoke-PMGit @('commit', '-m', "chore: move $($Task.Name) to In review",
+  Invoke-PMGit @('commit', '-m', "chore: move $($Recovery.TaskName) to In review",
     '--trailer', 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>') | Out-Host
   Invoke-PMGit @('push', 'origin', 'dev') | Out-Host
+  Remove-Item -LiteralPath (Get-PMPromotionRecoveryPath)
+}
+
+function Resume-PMPromotionOnDev {
+  param([string]$RootPath, [object]$Recovery, [object[]]$Statuses)
+  Assert-PMMergedPullRequest -Pr $Recovery.Pr -Head $Recovery.Head
+  $local = Invoke-PMGit @('rev-parse', 'dev')
+  $remote = Invoke-PMGit @('rev-parse', 'origin/dev')
+  if ($local -ne $remote) {
+    Write-Warning 'Local dev differs from origin/dev. Review and synchronize local commits before resuming the task-status update.'
+    return
+  }
+  Complete-PMPromotionOnDev -RootPath $RootPath -Recovery $Recovery -Statuses $Statuses
 }
 
 function Start-PMWorkingBranch {
@@ -509,11 +636,26 @@ function Move-PMTask {
 function Invoke-PMWorkflow {
   param([string]$RootPath)
   $selectedPath = $null
+  $recoveryOffered = $false
   while ($true) {
     $context = Get-PMContext
     $statuses = @(Get-PMStatuses -RootPath $RootPath)
     if ($statuses.Count -ne 6) { throw 'Expected all six status definitions in PM\README.md.' }
     $tasks = @(Get-PMTasks -RootPath $RootPath -Statuses $statuses)
+    if (-not $recoveryOffered -and $context.Branch -eq 'dev' -and (Test-Path -LiteralPath (Join-Path $RootPath '.git'))) {
+      $recoveryOffered = $true
+      $recovery = Read-PMPromotionRecovery
+      if ($null -ne $recovery) {
+        Write-Host "`nUnfinished promotion follow-up for $($recovery.TaskName): $($recovery.Pr)" -ForegroundColor Cyan
+        if ($context.Status.Count) {
+          Write-Warning 'dev has uncommitted changes. Review the task-status move and other changes before committing; promotion recovery will not stage them automatically.'
+        }
+        elseif (Confirm-PMAction 'Check the merged PR and resume its task-status follow-up?') {
+          Resume-PMPromotionOnDev -RootPath $RootPath -Recovery $recovery -Statuses $statuses
+          return
+        }
+      }
+    }
     Write-Host "`nBranch: $(if ($context.Branch) { $context.Branch } else { 'Detached HEAD' })"
     Write-Host "Status: $(if ($context.Status.Count) { 'dirty working tree' } else { 'clean working tree' })"
     $matches = @()

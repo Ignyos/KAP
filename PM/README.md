@@ -71,19 +71,27 @@ on clean dev or promotion on a clean working branch, with separate approval.
 Main retains its existing release preparation flow.
 
 On a clean working branch, the suggestion explains that promotion opens a PR to
-dev. The workflow checks for an existing open PR from the branch and reuses it
-when resuming; it does not offer another notice on that path. Otherwise, it
+dev. The workflow checks PR history for the branch. It reuses an open PR, resumes
+follow-up for a merged PR only when its head matches the current branch head,
+and stops for a matching PR closed without merging. An earlier merged PR does
+not stand in for later commits on the same branch. When opening a new PR, it
 offers an optional What's New notice, compares its title and message with
 notices on the branch and origin/dev, and requires separate confirmation before
 adding a duplicate. After a local conflict check, it asks before pushing the
 branch and creating or updating the PR. It shows the PR URL and checks GitHub's
 merge state. It offers a separate merge confirmation only when GitHub reports
-the PR mergeable and ready; otherwise, it leaves the PR open, explains the
-reported state, and can resume the same PR on a later run. After a confirmed
-merge, local dev is fast-forwarded to origin/dev. The script then offers moving
-the task to In review, followed by separate approval to commit and push the
-status update. A failure or declined status update does not undo the PR merge.
-Diverged local dev stops the workflow rather than resetting it.
+the PR mergeable and ready; otherwise, it leaves the PR open and explains the
+reported state.
+
+After a confirmed merge, the workflow saves local recovery information in the
+Git directory, fast-forwards local dev, and offers moving the task to In review.
+The move and its commit and push each require approval. If interrupted after
+switching to dev, a clean subsequent run offers to verify the merged PR and
+resume the status update. Uncommitted changes or local commits not yet pushed
+must be reviewed and handled separately; recovery does not stage or push them
+automatically. Once the status is confirmed on origin/dev, the local recovery
+information is removed. A failure or declined status update does not undo the
+PR merge. Diverged local dev stops the workflow rather than resetting it.
 
 Status moves require confirmation, update relative inline Markdown links to the
 task, and do not commit, push, or merge. When a task with no assigned branch is
