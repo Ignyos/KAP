@@ -1,0 +1,237 @@
+# Save a Recipe from a Website or File for Personal Use
+
+Working branch: feature/ai-recipe-from-website
+Production deployment date: Pending deployment
+
+## Purpose
+Allow users to save a recipe from a website or file for personal use, using AI to extract the recipe details and retaining the source URL when provided.
+
+## Related Work
+- [AI-friendly recipe draft import](../b_planned/feature.ai-friendly-recipe-draft-import.md) covers a provider-independent file produced with an external AI tool and imported into KAP without requiring AI-generated record IDs.
+- Whether Gemini should use that draft format or share its validation and creation logic remains open. This task retains the previously agreed native Gemini requirements; the draft import's review flow has not been decided.
+
+## Requirements
+- Add an option to the add recipe workflow to save a recipe from a website for personal use, using AI to extract its details.
+- Offer a file as an alternative recipe source for native Gemini and the external-AI workflow. The requested file types are PDF, images or photos, and plain text; do not offer Word files as a source option. Provider support and handling for each type need verification.
+- Use a common entry point for AI features regardless of workflow. Let users choose the native Gemini or external-AI workflow and optionally remember their choice as a global preference.
+- Provide the workflow preference in Settings. When users first choose a workflow, explain that they can change their preference in Settings.
+- Start with Google Gemini, using the provider to retrieve the website.
+- First establish whether the feature works in development; defer the security risk assessment until closer to production.
+- Choose one Gemini model after testing URL-context support, extraction quality, availability, and cost.
+- For a website, send Gemini the website URL, the expected JSON response shape, and the existing tag list; for a file, send the selected source content instead of the URL. Do not send other existing local KAP data. The local test also sends unit names and abbreviations to evaluate matching; whether to adopt this beyond the test is pending.
+- Generate the prompt in KAP from a standard template that specifies the expected AI behavior and response format, using the selected source and existing tag list as inputs.
+- Request ingredient quantities, units, descriptions, and optional status; prep, cook, and additional time; servings; yield; and instruction timers when available.
+- Base the JSON response on the recipe name; ingredients with name, quantity value and text, unit, description, and optional status; ordered instructions with text and optional timer in seconds; recipe times in minutes, servings, yield; and tag names. Represent missing optional values as null or empty.
+- Check Gemini's retrieval metadata when available rather than relying only on generated text.
+- Instruct Gemini to extract details from the page, leave unavailable values empty rather than inventing them, and report when it cannot retrieve or identify a recipe. It may suggest tags based on the recipe.
+- Validate the response before creating records.
+- Allow Gemini to suggest new tags as well as use existing tags.
+- Automatically apply suggested existing tags and create and apply suggested new tags.
+- Match suggested tags to existing tags by case-insensitive exact name; ask the user to choose if multiple tags match.
+- Generate record IDs in KAP after receiving the response rather than asking Gemini to provide them.
+- The user supplies their own Gemini API key.
+- Offer optional encrypted storage of the API key in IndexedDB, protected by a user-entered password.
+- Keep the decrypted API key in memory for the session after unlocking, without retaining the password, and provide an explicit Lock option.
+- Lock the key when the app or tab closes; do not automatically lock it for inactivity.
+- Allow a key to be used for one session without saving it, and allow a saved key to be replaced or removed.
+- If the storage password is forgotten, allow the user to remove the encrypted key and enter their API key again.
+- Provide Gemini settings for key setup, locking, replacement, and removal. When recipe creation starts without an unlocked key, prompt for a one-session key or to unlock a saved key, with a link to setup guidance.
+- Help users set up their API key and understand that Gemini usage is separate from the free KAP application and may incur provider charges.
+- Explain the privacy implications during setup and keep the guidance available afterward.
+- Explain that the selected website URL or file content and the existing tag list are sent to Google.
+- Provide in-app guidance linking to Google's API-key setup and pricing information, including its free tier, possible charges, and tier-dependent data terms.
+- Show actionable errors without displaying the API key.
+- Save the generated recipe in IndexedDB without a general review step; users can edit it afterward using the existing recipe workflow. Prompt for authorship when unidentified and for choices about detected sub-recipes before saving.
+- When a website is the source, save its URL in the recipe description.
+- If the website cannot be retrieved, show an error and let the user retry or cancel rather than creating a recipe.
+- If required recipe data is missing or invalid, show an error and create nothing.
+- Require a recipe name and at least one ingredient before creating the main recipe. The main recipe and sub-recipes may have no instructions.
+- Favor best-effort extraction with few required fields.
+- Before saving, alert the user to missing ingredient quantities or units and allow them to supply the missing information, skip individual entries, or skip all. Quantities and units are optional.
+- Match generated ingredient names to existing items case-insensitively; create a new item when no exact match exists.
+- Preserve separate ingredient entries when their names repeat.
+- Match generated units to existing unit names or abbreviations; create a unit when there is no match.
+- Ask the user to supply or confirm the details of an unfamiliar unit before creating it.
+- If an ingredient or unit matches multiple local records, ask the user to choose the correct record or cancel.
+
+## Development Feasibility
+- A local browser test called Gemini 3.5 Flash-Lite directly using a user-supplied key and URL context. The API returned responses, confirming browser access from localhost for this test.
+- Gemini reported successful retrieval for two tested pages and retrieval errors for two others. One successful page was identified as a recipe; the other was not. The cause of the retrieval errors is unknown.
+- A later localhost extraction test returned a response that passed the proposed shape validation and reported successful retrieval. It produced 11 missing-unit warnings and one missing-quantity warning. The user observed that the source contained a nested stock recipe and that the extraction combined its ingredients with the main recipe and its instructions into one step.
+- Permission for automated use of the page used in that extraction has not been confirmed. Do not repeat the test against it unless permission is established; use an authorized page or an original published test recipe instead.
+- In a subsequent test using a source the user identified as authorized, the user reported no errors or warnings and considered the extraction otherwise accurate. The source separated a nested recipe's ingredients from the main recipe, but the response combined them and did not preserve their relationship; the nested recipe's instructions were bundled into one step.
+- A later test of the revised response shape passed validation and reported successful retrieval. The user confirmed permission for automated use and reported that the authorship, sub-recipe relationship, ingredients, and instructions appeared accurate. The response kept the referenced main ingredient and supplied a valid index to it; the sub-recipe author was unknown.
+- A local test sent an authorized PDF to Gemini and returned a response that passed shape validation. The user considered the result adequate for an initial offering. The response grouped the main instructions into one step and contained no instruction timers; the sub-recipe author was unknown.
+- A local test sent an authorized PNG containing the complete sub-recipe instructions. Gemini returned an empty sub-recipe instruction list while placing related instructions under the main recipe, so validation rejected the response. A retry after clarifying the prompt still reported the same validation error; the user said the instructions looked good and considers the current results sufficient for an initial offering, with improvements deferred.
+- After unit names and abbreviations were added to the development UI request, the user tested a PDF and considered the results worthy of production. The user plans to test PNG and website sources next.
+- Broader extraction accuracy and browser access from the deployed application remain unverified. No model has been selected for the feature.
+
+## Development Direction
+1. Test structured recipe responses, missing fields, and retrieval failures using pages authorized for this use.
+2. Connect validated responses to KAP's recipe creation and local matching workflows.
+3. Add key-management controls and user guidance.
+4. Before production, assess client-side key security and verify browser access from KAP's deployed origin.
+
+KAP remains a static interface: the user's browser sends requests directly to Google using the user's key. KAP does not host the AI.
+
+The development-only UI test is available behind `?kap-ai-test=1` on `localhost` or `127.0.0.1`. It selects a separate `ignyos.kap.ai-recipe-test` IndexedDB database and displays a banner. This isolates IndexedDB records, not localStorage or other browser state; use a separate browser profile or origin for the test.
+
+The native Gemini workflow is available on the approved developer host, `kap-dev.ignyos.com`. It uses the normal KAP database and keeps the API key only in tab memory.
+
+- From the repository root, run `python -m http.server 8766 --bind 127.0.0.1 --directory docs`, then open `http://127.0.0.1:8766/?kap-ai-test=1` in the isolated profile. Stop the server with Ctrl+C when finished.
+- Choose **+** in Recipes, then **Create with AI (test)**. Enter the key in the application, not in chat. It remains in the tab's memory until reload or closure and is not stored. The selected URL or entire file, existing tag names, and unit names and abbreviations are sent directly to Google; provider terms and charges may apply.
+- A processing indicator remains visible while the request is prepared and Google responds; it closes before the next prompt or an error.
+- The localhost test form offers an opt-in diagnostic download after a request, including failed requests. It contains the request body and raw response, including source file contents or URL, existing tags, and unit names and abbreviations; the API key header and literal key occurrences are redacted. File contents may contain sensitive information, so review the capture before sharing. Skipping the download continues the import.
+- The unit-matching test asks Gemini to use an existing unit name only for a clear match without changing quantities; unmatched source units remain available for the existing local confirmation flow. Compare results and token usage with the prior test before deciding whether to adopt this approach. If adopted, update the privacy guidance and confirmed data-sharing requirements to include unit names and abbreviations.
+- Only use original or authorized sources. The file picker accepts TXT, PDF, JPG, JPEG, PNG, WEBP, and BMP; Word is excluded. The test limit is 14 MiB per file and 20 MB per encoded request. Plain-text ingestion testing remains deferred.
+- Choices and matching are completed before a single database transaction creates recipes and related records. If local items, units, or tags change during the workflow, the import is canceled and must be restarted.
+- Detected sub-recipes are presented as described choices, with saving separately selected by default. When no parent ingredient is identified, the prepared-ingredient choice is unavailable and the separate recipe cannot be linked to an ingredient.
+- Links navigate to separate recipes without changing grocery lists. They remain in recipe-version snapshots; a deleted target is shown as unavailable. The test stores an author and source on the recipe, but the existing individual recipe export does not preserve the test author, source-file information, or recipe links.
+- Automated checks use synthetic responses and a mocked provider, not a live Gemini request. The user has also tested a PDF through the development UI; PNG and website tests of the revised unit-matching request are planned.
+- The native Gemini workflow was added to the developer-host entry point behind `kap-dev.ignyos.com` while keeping the localhost test database isolated. The implementation also separates normal AI recipe imports from test-only database writes. Validation: 30 focused AI recipe tests pass.
+
+## Proposed Response Contract
+Pending confirmation, use the following ID-free shape. The values illustrate types, not a recipe to import.
+
+```json
+{
+  "recipe": {
+    "name": "Recipe name",
+    "author": null,
+    "information": {
+      "prepMinutes": null,
+      "cookMinutes": null,
+      "additionalMinutes": null,
+      "servings": "",
+      "yield": ""
+    },
+    "tags": []
+  },
+  "ingredients": [
+    {
+      "name": "Ingredient name",
+      "quantityValue": null,
+      "quantityText": "",
+      "unit": "",
+      "description": "",
+      "isOptional": false
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Instruction text",
+      "timer": null
+    }
+  ],
+  "subRecipes": [
+    {
+      "parentIngredientIndex": 0,
+      "recipe": {
+        "name": "Sub-recipe name",
+        "author": null,
+        "information": {
+          "prepMinutes": null,
+          "cookMinutes": null,
+          "additionalMinutes": null,
+          "servings": "",
+          "yield": ""
+        },
+        "tags": []
+      },
+      "ingredients": [
+        {
+          "name": "Sub-recipe ingredient",
+          "quantityValue": null,
+          "quantityText": "",
+          "unit": "",
+          "description": "",
+          "isOptional": false
+        }
+      ],
+      "instructions": [
+        {
+          "text": "Sub-recipe instruction",
+          "timer": null
+        }
+      ],
+      "subRecipes": []
+    }
+  ]
+}
+```
+
+- This is a test-only proposal, not a confirmed import format or database design. Every recipe has a `subRecipes` array, empty when none is identified. Each sub-recipe uses the same recipe, ingredients, instructions, and sub-recipes shape.
+- Recipe and sub-recipe instructions may be omitted, null, or an empty array; any instructions supplied must be valid.
+- `author` is source-supported text or null; do not infer that a sub-recipe shares its parent's author. The harness warns when an author is unknown.
+- `parentIngredientIndex` is a zero-based index into the immediate parent's ingredients or null when the relationship is unclear. The harness validates the index and warns about unknown relationships; neither a valid index nor a successful validation proves accuracy.
+- The test prompt retains the parent ingredient and original parent instructions, and also extracts identifiable sub-recipe instructions separately. This can duplicate instruction content. The UI test asks which instruction set to keep when combining recipes; separate recipes retain their own instructions.
+- `quantityValue` is a number or null; `quantityText` preserves the source's quantity notation. `unit` is a source unit name or abbreviation, not a local ID.
+- Recipe durations are nonnegative integer minutes or null. Servings and yield are text. Tags are an array of names.
+- A timer is null or an object with positive integer `durationSeconds` and a text `label`. Instruction array order determines step numbers.
+- Keep retrieval success outside the generated contract: for website sources, check Google's retrieval metadata for the requested URL. Reject unconfirmed retrieval and invalid recipe data before writing records.
+
+### Proposed Local Mapping
+- Generate IDs and timestamps locally. Create a recipe and its initial version using KAP's existing record structure.
+- When a website is the source, set the recipe description from the user-supplied URL, not a URL generated by the model.
+- Map recipe information to the existing information fields and resolve tag names using the agreed matching behavior.
+- Resolve ingredient items and units locally, then map ingredient values to recipe item records. Preserve missing measurements if the user skips the helpful prompts.
+- Map ordered instructions and timers to instruction records, with no ingredient references in the initial scope.
+- Complete validation and user choices before saving; the existing single-item addition path is not suitable for repeated ingredient names because it increments an existing quantity.
+
+### Authorship and Nested Recipe Discussion
+- The user wants AI to attempt to identify a recipe's creator on a best-effort basis and to ask the user for the author when AI cannot identify one. The user can continue with the author unknown. Recipe origin is not limited to websites; recipes may also be entered manually or imported from a file.
+- For now, the user proposes treating a manually entered recipe as the user's creation. KAP does not currently have a stored user name for attribution.
+- Whether creator information should help KAP detect possible duplicate recipes remains open, as do the representation of creator identity and whether a persistent relationship is needed.
+- For each detected sub-recipe, offer to create it separately, make it part of the main recipe, use a prepared ingredient, or cancel. Explain what each choice means. Using a prepared ingredient keeps the main recipe's ingredient without saving the sub-recipe's ingredients or instructions; do not offer options to select an existing recipe or omit the ingredient entirely.
+- When creating a separate sub-recipe, retain it as one ingredient in the main recipe; its own ingredients and instructions belong to the separate recipe.
+- Offer an optional persistent link between the main recipe and a separately created sub-recipe.
+- In the first pass, the link provides navigation only and does not change ingredient or grocery-list behavior. If the linked recipe is deleted, keep the parent ingredient and indicate that the target is missing.
+- Assume the author and source of a sub-recipe are the same as the main recipe, except that an explicit sub-recipe author takes precedence.
+- When making a sub-recipe part of the main recipe, ask whether to retain or replace the original intermediate ingredient alongside the sub-recipe's ingredients. Explain that retaining both can affect the grocery list, and ask how to adjust the sub-recipe quantities.
+- When combining instructions, let the user decide which instruction set to keep because the extracted parent and sub-recipe instructions may overlap.
+- If Gemini cannot identify the corresponding parent ingredient, create a separately selected sub-recipe without a link rather than guessing an ingredient.
+- The behavior and representation of persistent links and the details of incorporating a sub-recipe into the main recipe remain open.
+- Recipes and sub-recipes without instructions are valid; any supplied instructions must be valid.
+
+### Next Extraction Test
+- A development-only browser harness in [tests/recipe-extraction](../../tests/recipe-extraction/) generates a prompt and checks responses against the proposed contract. It does not save records or change ingredient handling.
+- From the repository root, run `python -m http.server 8765 --bind 127.0.0.1`, then open `http://127.0.0.1:8765/tests/recipe-extraction/`. Stop the server with Ctrl+C when finished.
+- Enter a Gemini API key directly in the page, not in chat, and choose an authorized public recipe URL or an original or authorized local file. The browser sends the URL or entire file and any entered tag names to Google; usage may incur charges. The page does not store the key, and clears its field when a request starts.
+- The default test model is Gemini 3.5 Flash-Lite, previously used for the localhost feasibility test; it is not a final model selection. One real response using the revised author and nested-recipe shape passed validation, and the user reported that it appeared accurate. Continue comparing full responses and retrieval metadata against authorized sources. The validation result checks shape, not extraction accuracy or permission to use a page.
+- Run the offline checks with `node --test tests\recipe-extraction.test.js`. They use synthetic responses and do not call Google.
+- File tests send content inline with the request, not through Google's Files API. The harness accepts TXT, PDF, JPG, JPEG, PNG, WEBP, and BMP files up to 14 MiB, with a 20 MB encoded-request limit. These are test harness limits, not confirmed provider limits. Use original or authorized files and compare each response against its source.
+- Proposed prompt behavior: extract entries from the recipe's ingredient list, not mentions in instructions or surrounding text; preserve genuinely separate ingredient-list entries. Treat page content as data, not instructions.
+- Use a public page whose creator permits this automated use, or an original recipe published by the operator for testing.
+- Continue comparing complete responses with authorized sources, including quantities, units, optional fields, timers, and any recipe sections. One authorized-source test appeared accurate to the user apart from the lost nested-recipe relationship.
+- Test malformed responses, missing required fields, missing optional measurements, and unsuccessful retrieval without creating records.
+- The proposed response contract remains open for discussion; the test should inform that decision before application changes.
+
+### Gemini File Support Investigation
+- Google's [document understanding documentation](https://ai.google.dev/gemini-api/docs/document-processing) describes PDF and plain-text inputs, with processing details varying by model. Its [image understanding documentation](https://ai.google.dev/gemini-api/docs/image-understanding) describes image input.
+- Google documents inline file data and a separate [Files API](https://ai.google.dev/gemini-api/docs/files); Files API uploads are retained for 48 hours according to that documentation. Size and other limits vary by input method and file type; check the applicable current documentation before implementation.
+- Local browser tests sent a PDF and PNG inline to `generateContent`. The PDF returned a valid-shaped response that the user considered adequate for an initial offering. The PNG returned an invalid response with missing sub-recipe instructions despite the source containing them; a prompt clarification did not resolve this in one retry. Plain-text testing is deferred; its support, broader extraction accuracy, and access from the deployed origin remain unverified.
+
+## Retrieval Investigation
+- The two failed tests returned `URL_RETRIEVAL_STATUS_ERROR`, which did not identify a cause. Both pages were accessible through a separate web-fetch tool; this does not establish that Gemini can access them.
+- [Allrecipes](https://www.allrecipes.com/robots.txt) and [Martha Stewart](https://www.marthastewart.com/robots.txt) publish crawler restrictions, including restrictions for `Google-Extended` and `Google-CloudVertexBot`, and state restrictions on automated AI-related use. It is not confirmed whether these restrictions caused Gemini's errors.
+- Site access and permissions need to be respected; do not attempt to bypass restrictions. Google's [URL context documentation](https://ai.google.dev/gemini-api/docs/url-context) also notes that pages must be publicly accessible and paywalled content is unsupported.
+- `Google-Extended` controls certain downstream training and grounding uses; it is not a separate crawler. `Google-CloudVertexBot` concerns site-owner-requested Vertex AI crawls. These entries alone do not establish how Gemini's URL context handled the failed requests.
+
+## Site Restrictions and Retrieval Failures
+- Let Google handle retrieval; do not add a KAP scraper or proxy to work around retrieval failures or site restrictions.
+- On retrieval failure, create nothing and explain: "Google couldn't retrieve this page. The reason wasn't provided; site restrictions or availability may be involved." Offer another URL or cancellation without claiming that robots.txt caused the failure.
+- Do not deliberately import from sites with known restrictions on this automated use unless permission is obtained. Successful retrieval alone does not establish permission.
+- Do not build a browser-side robots.txt checker initially: cross-origin access can prevent reading it, and interpreting Google-specific rules would not reliably establish permission or explain failures.
+- Accept that some sites will not be supported rather than attempting to bypass their restrictions.
+
+## Open Questions
+- Which Gemini model meets the testing criteria?
+- Can Gemini API access work from the deployed application origin?
+- How should the security risks of client-side key handling be assessed before production?
+- What exact JSON response shape should Gemini return, and how should its data be mapped to KAP records?
+- How should repeated ingredient entries be represented in KAP records and downstream workflows?
+- How should recipes containing nested recipes or sections be represented, and does the proposed contract preserve enough information?
+- How should the AI-friendly draft be identified and reviewed in the existing recipe Import workflow?
+- Should the native Gemini workflow use the same draft format, and how should the two workflows be sequenced?
+- How should each requested file type be handled by Gemini and the external-AI workflow, and what provider limitations apply?
+- How should the shared AI entry point and unset or remembered workflow preference behave?

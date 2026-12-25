@@ -26,6 +26,12 @@ var AppInit = {
   },
   initialize: async function () {
     AppInit.applyDevHostGuards();
+    if (window.KaPDB.isAiRecipeTest) {
+      var testBanner = document.createElement('div');
+      testBanner.className = 'dev-host-banner';
+      testBanner.textContent = 'AI recipe development test: isolated local database. Do not use for production data.';
+      document.body.insertBefore(testBanner, document.body.firstChild);
+    }
     window.KaPSettings.applyTheme(window.KaPSettings.get(window.KaPSettings.KEYS.THEME));
     window.KaPSettings.applyTextSize(window.KaPSettings.get(window.KaPSettings.KEYS.TEXT_SIZE));
     await window.KaPDB.open();

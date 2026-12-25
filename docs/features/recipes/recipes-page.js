@@ -2050,7 +2050,7 @@
   function buildRecipeDetailItemRow(recipeRecord, detailItem, container, hooks, selectedVersionId, isViewingLatestVersion, batchSize) {
     var displayDetailItem = buildBatchScaledDetailItem(detailItem, batchSize || 1);
 
-    return window.KaPUI.NewDetailItemRow(displayDetailItem, {
+    var row = window.KaPUI.NewDetailItemRow(displayDetailItem, {
       onEdit: async function () {
         if (isViewingLatestVersion) {
           await editRecipeItemWithPrompt(recipeRecord, detailItem);
@@ -2103,6 +2103,18 @@
         await renderDetailInto(container, recipeRecord, hooks, selectedVersionId);
       }
     });
+    if (window.KaPDB.isAiRecipeTest && detailItem.linkedRecipeId) {
+      var link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'accordion-new-button';
+      link.textContent = detailItem.linkedRecipeExists ? 'Open linked recipe' : 'Linked recipe unavailable';
+      link.disabled = !detailItem.linkedRecipeExists;
+      link.addEventListener('click', function () {
+        window.KaPRouter.navigate('/recipe/' + detailItem.linkedRecipeId);
+      });
+      row.querySelector('.detail-item-content').appendChild(link);
+    }
+    return row;
   }
 
   function buildReadOnlyRecipeDetailItemRow(detailItem) {
@@ -3845,10 +3857,19 @@
       ? await window.KaPRecipesService.getRecipeItems(record.id)
       : await window.KaPRecipesService.getVersionItems(record.id, activeVersion.id);
 
+    if (window.KaPDB.isAiRecipeTest) {
+      await Promise.all(detailItems.map(async function (item) {
+        if (item.linkedRecipeId) {
+          var target = await window.KaPDB.readByKey(window.KaPStores.STORE_NAMES.LIST_RECORDS, item.linkedRecipeId);
+          item.linkedRecipeExists = !!(target && target.type === 'Recipe');
+        }
+      }));
+    }
+
     // Pre-resolve UOM abbreviations so rows can render without async per-row lookups
     var allUomUnits = [];
     try {
-      allUomUnits = await window.KaPRecipesService.getAllUnitOfMeasures();
+      allUomUnits = await window.KaPRecipesService.getAllUnitOfMeasures({ includeInactive: window.KaPDB.isAiRecipeTest });
     } catch (_e) {}
     var uomById = {};
     for (var u = 0; u < allUomUnits.length; u++) {
@@ -3976,6 +3997,14 @@
           label: 'Export Recipe',
           onClick: async function () {
             try {
+              if (window.KaPDB.isAiRecipeTest && (record.author || record.source || detailItems.some(function (item) { return item.linkedRecipeId; }))) {
+                var proceed = await window.KaPUI.ShowConfirm({
+                  title: 'Test import export limitation',
+                  message: 'Recipe exports do not preserve the AI test author, source-file information, or links to other recipes.',
+                  confirmLabel: 'Continue'
+                });
+                if (!proceed) return;
+              }
               await exportRecipeVersion(record, activeVersion, detailItems, instructions, recipeTags);
             } catch (error) {
               await showError(error.message || 'Unable to export recipe.');
@@ -3994,6 +4023,17 @@
         }
       ].filter(function (a) { return a !== null; })
     });
+
+    if (window.KaPDB.isAiRecipeTest && record.author) {
+      var authorText = document.createElement('p');
+      authorText.textContent = 'Author: ' + record.author;
+      container.querySelector('.detail-shell').appendChild(authorText);
+    }
+    if (window.KaPDB.isAiRecipeTest && record.source && record.source.type === 'file') {
+      var sourceText = document.createElement('p');
+      sourceText.textContent = 'Source file: ' + record.source.value;
+      container.querySelector('.detail-shell').appendChild(sourceText);
+    }
 
     await appendRecipeDetailsTabbedSection(
       container,

@@ -239,6 +239,7 @@
         description: String((entry && entry.description) || ''),
         categoryId: String((entry && entry.categoryId) || ''),
         categoryName: String((entry && entry.categoryName) || ''),
+        linkedRecipeId: String((entry && entry.linkedRecipeId) || ''),
         isOptional: entry && entry.isOptional === true
       };
     });
@@ -549,6 +550,7 @@
           description: joinRecord.description,
           categoryId: (item && item.categoryId) || '',
           categoryName: (item && item.categoryName) || '',
+          linkedRecipeId: String(joinRecord.linkedRecipeId || ''),
           isOptional: joinRecord.isOptional === true,
           item: item || null
         };
@@ -626,6 +628,7 @@
         description: detailItem.description || '',
         categoryId: detailItem.categoryId || '',
         categoryName: detailItem.categoryName || '',
+        linkedRecipeId: detailItem.linkedRecipeId || '',
         isOptional: detailItem.isOptional === true
       };
     });
@@ -1031,7 +1034,9 @@
         quantityValue: normalizedQuantityValue,
         quantityText: normalizeOptionalRecipeQuantityText(snapshotItem.quantityText),
         unitOfMeasureId: normalizeOptionalUnitOfMeasureId(snapshotItem.unitOfMeasureId),
-        description: snapshotItem.description
+        description: snapshotItem.description,
+        linkedRecipeId: snapshotItem.linkedRecipeId || '',
+        isOptional: snapshotItem.isOptional === true
       };
 
       await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORD_ITEMS, joinRecord);
@@ -1113,6 +1118,7 @@
         description: snapshotItem.description || '',
         categoryId: snapshotItem.categoryId || '',
         categoryName: snapshotItem.categoryName || '',
+        linkedRecipeId: snapshotItem.linkedRecipeId || '',
         isOptional: snapshotItem.isOptional === true,
         item: null
       };

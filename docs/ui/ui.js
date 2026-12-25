@@ -585,7 +585,7 @@
         titleNode.style.textAlign = 'center';
       }
 
-      var getValue = setupBody(bodyNode, confirmButton, cancelButton);
+      var getValue = setupBody(bodyNode, confirmButton, cancelButton, close);
 
       function close(result) {
         document.removeEventListener('keydown', onKeyDown);
@@ -609,9 +609,11 @@
         close(config.cancelValue);
       });
 
-      confirmButton.addEventListener('click', function () {
-        close(getValue());
-      });
+      if (!hidingConfirm) {
+        confirmButton.addEventListener('click', function () {
+          close(getValue());
+        });
+      }
 
       document.addEventListener('keydown', onKeyDown);
       document.body.appendChild(node);
@@ -3483,6 +3485,59 @@
     });
   }
 
+  function ShowRecipeAddModal(config) {
+    var previousFocus = document.activeElement;
+    return showModal(function (bodyNode, _confirmButton, _cancelButton, close) {
+      var form = document.createElement('div');
+      form.className = 'modal-item-form';
+      var options = [
+        { value: 'new', title: 'Create manually', description: 'I\'m creating a new reicpe.' },
+        { value: 'import', title: 'Import a .kap file', description: 'Someone sent me a recipe file that I\'d like to try out.' }
+      ];
+      if (config.includeAi) {
+        options.push({
+          value: 'ai',
+          title: config.aiTitle || 'Create with AI',
+          description: 'Use AI to import a recipe from a website or file.'
+        });
+      }
+
+      options.forEach(function (option) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'modal-choice-row modal-choice-button';
+        button.addEventListener('click', function () {
+          close(option.value);
+        });
+
+        var content = document.createElement('span');
+        content.className = 'modal-choice-content';
+        var title = document.createElement('span');
+        title.className = 'modal-choice-title';
+        title.textContent = option.title;
+        content.appendChild(title);
+        var description = document.createElement('span');
+        description.className = 'modal-choice-description';
+        description.textContent = option.description;
+        content.appendChild(description);
+        button.appendChild(content);
+        form.appendChild(button);
+      });
+      bodyNode.appendChild(form);
+      requestAnimationFrame(function () {
+        var firstButton = form.querySelector('.modal-choice-button');
+        if (firstButton) firstButton.focus();
+      });
+    }, {
+      title: 'Add Recipe',
+      cancelValue: null,
+      showConfirm: false
+    }).then(function (result) {
+      if (result === null && previousFocus && previousFocus.isConnected) previousFocus.focus();
+      return result;
+    });
+  }
+
   function ShowRecipeExportModal(config) {
     return showModal(function (bodyNode, confirmButton) {
       var form = document.createElement('div');
@@ -4100,6 +4155,7 @@
     ShowNewVersionModal: ShowNewVersionModal,
     ShowRecipeCloneModal: ShowRecipeCloneModal,
     ShowImportModeModal: ShowImportModeModal,
+    ShowRecipeAddModal: ShowRecipeAddModal,
     BuildBatchSizeStepper: buildBatchSizeStepper,
     ShowRecipeExportModal: ShowRecipeExportModal,
     ShowRecipeImportReviewModal: ShowRecipeImportReviewModal,

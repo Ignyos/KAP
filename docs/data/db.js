@@ -1,5 +1,8 @@
 (function () {
-  var DATABASE_NAME = 'ignyos.kap';
+  var hostname = String(window.location && window.location.hostname || '').toLowerCase();
+  var isAiRecipeTest = (hostname === 'localhost' || hostname === '127.0.0.1')
+    && new URLSearchParams(window.location.search).get('kap-ai-test') === '1';
+  var DATABASE_NAME = isAiRecipeTest ? 'ignyos.kap.ai-recipe-test' : 'ignyos.kap';
   var DATABASE_VERSION = 12;
 
   var state = {
@@ -361,6 +364,64 @@
     });
   }
 
+  async function saveAiRecipeImport(expected, recordsByStore) {
+    var names = window.KaPStores.STORE_NAMES;
+    var checkedStores = [names.ITEMS, names.UNIT_OF_MEASURES, names.TAGS];
+    var writeStores = [
+      names.LIST_RECORDS, names.LIST_RECORD_ITEMS, names.RECIPE_VERSIONS,
+      names.RECIPE_INSTRUCTIONS, names.ITEMS, names.UNIT_OF_MEASURES,
+      names.TAGS, names.RECIPE_TAG_MAP
+    ];
+    var db = await open();
+    var tx = db.transaction(writeStores, 'readwrite');
+    var completion = transactionDone(tx);
+    function stable(records) {
+      return JSON.stringify((records || []).slice().sort(function (a, b) {
+        return String(a.id).localeCompare(String(b.id));
+      }));
+    }
+
+    try {
+      for (var i = 0; i < checkedStores.length; i++) {
+        var storeName = checkedStores[i];
+        var current = await requestToPromise(tx.objectStore(storeName).getAll());
+        if (stable(current) !== stable(expected[storeName])) {
+          throw new Error('Items, units, or tags changed during import. Start again to review the current data.');
+        }
+      }
+
+      for (var j = 0; j < writeStores.length; j++) {
+        var name = writeStores[j];
+        var entries = recordsByStore[name] || [];
+        for (var k = 0; k < entries.length; k++) {
+          await requestToPromise(tx.objectStore(name).add(entries[k]));
+        }
+      }
+      await completion;
+    } catch (error) {
+      try {
+        tx.abort();
+      } catch (abortError) {
+        if (abortError.name !== 'InvalidStateError') {
+          throw abortError;
+        }
+      }
+      try {
+        await completion;
+      } catch (_transactionError) {
+        // Preserve the original import error.
+      }
+      throw error;
+    }
+  }
+
+  async function saveAiRecipeTestImport(expected, recordsByStore) {
+    if (!isAiRecipeTest) {
+      throw new Error('AI recipe test imports are only available in the local test database.');
+    }
+    return saveAiRecipeImport(expected, recordsByStore);
+  }
+
   function open() {
     if (state.db) {
       return Promise.resolve(state.db);
@@ -404,6 +465,7 @@
   }
 
   window.KaPDB = {
+    isAiRecipeTest: isAiRecipeTest,
     open: open,
     readAll: readAll,
     readAllFromIndex: readAllFromIndex,
@@ -416,6 +478,8 @@
     removeHard: removeHard,
     clearStore: clearStore,
     replaceStores: replaceStores,
+    saveAiRecipeImport: saveAiRecipeImport,
+    saveAiRecipeTestImport: saveAiRecipeTestImport,
     DB_VERSION: DATABASE_VERSION
   };
 })();
