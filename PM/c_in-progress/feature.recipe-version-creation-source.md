@@ -12,31 +12,36 @@ Associate Author, Source, Info, Description, and Tags with a recipe version and 
 - Move Info, Description, and Tags to recipe versions in this task. The [recipe version detail UI refactor](../a_backlog/feature.recipe-version-detail-ui.md) is separate work.
 - Preserve existing user recipe Info, Description, and Tags by copying their recipe-level values to every existing version. These are shared current values, not recovered historical version-specific values.
 - Preserve existing recipe authors in the same way, copying them to every existing version.
+- Preserve existing AI recipe sources by copying the stored URL or filename as free text to every existing version. Leave existing descriptions untouched.
 - Preserve those details for recipes without a version when their first version is created. Preservation of developer test data is not required.
 - Verify backup and restore, including existing backups, and follow the [DB Change Deployment Gate Checklist](../README.md#db-change-deployment-gate-checklist) before deployment.
 - A website URL is stored as the version's Source, not automatically in the recipe-wide description.
 - When creating a version, present four choices with short descriptions, similar to the Add Recipe workflow:
-  - **Create manually**
-  - **Import a .kap file**
-  - **Create with AI**
-  - **Copy from current version**
+  - **Create manually** — I'm creating a completely new version of this recipe.
+  - **Import a .kap file** — I'm importing a version of `<recipe-name>` from a .kap file.
+  - **Create with AI** — Use AI to import a version of `<recipe-name>` from a website or file.
+  - **Copy from an existing version** — I have new ideas of how to prepare `<recipe-name>` or I'm developing a recipe and don't want to forget what the original was.
 - Version names must be unique within a recipe, ignoring capitalization, for all creation and renaming paths. Leave existing duplicates untouched until edited.
 - Copy defaults to the currently displayed version and allows the user to select another existing version.
 - When copying a version, copy everything, including ingredients, instructions, Author, Source, Info, Description, and Tags. Users can edit the new version afterward.
-- Create manually lets the user select ingredients, instructions, Author, Source, Info, Description, and Tags to copy from an existing version before editing the new version. All choices start unchecked, so the user can also copy nothing and start empty.
+- Suggest an editable copy name using Windows-style numbering, such as `Version Name (1)`, `Version Name (2)`, and so on, avoiding existing version names.
+- Create manually asks only for the new version name and starts with no ingredients, instructions, Author, Source, Info, Description, or Tags.
 - A .kap file for a different recipe can be used to create a new version of the current recipe.
 - When importing a .kap file as a version, use the current database's parent recipe ID rather than the file's recipe ID.
+- When importing a new version, keep the current parent recipe and its recipe-level details, including its name.
 - Match imported ingredient names to existing database ingredients using case-insensitive exact names and use the matching local ingredients. Create a local ingredient when no match exists.
 - Assume local ingredient names do not collide for this import. [Prevent name collisions](../a_backlog/task.prevent-name-collisions.md) covers collision prevention across item and other naming paths.
 - Generate a new local version ID for a .kap file imported as a new version.
 - Offer the imported recipe name, imported version name, or a user-entered version name. Default the user-entered name to the .kap filename.
-- Include unit names in .kap exports. Match imported units to clear local equivalents; otherwise let the user select or create a unit, or leave it unspecified.
+- The imported recipe name is only a naming suggestion; it does not determine or rename the local parent recipe.
+- Include unit names in .kap exports. Automatically reuse a unit only when its name has a clear case-insensitive match in the local database; do not match automatically on abbreviation alone. Otherwise let the user select or create a unit, or leave it unspecified.
 - Update the .kap format as needed to carry version-level Author, Source, Info, Description, and Tags. Compatibility with existing .kap files is not required; no users have used the format yet.
 - Map instruction ingredient references to the local ingredients chosen during import; do not retain unresolved foreign IDs. Preserve separate ingredient entries.
+- If an imported instruction references an ingredient missing from the .kap file, warn the user and offer to continue without the link while keeping the instruction text, or cancel the import.
 - When importing a .kap file, ask the user whether to use the file's stored Source, the .kap filename, or no Source. Offer the stored Source when it is present.
 - Populate new versions with version-level details supplied by AI or .kap imports.
+- For an AI-created version, ask for the version name after extraction and prefill an editable suggestion with the AI-identified recipe name.
 - For an AI-created version, keep the existing choices for detected sub-recipes: save separately with an optional link, combine with the parent, or use the prepared ingredient when identified. The main result becomes a new version of the current recipe; separately saved sub-recipes become new recipes. Do not overwrite existing versions.
-- When a .kap or AI import contains details that remain recipe-level, ask the user which imported details to apply to the existing recipe. Author, Source, Info, Description, and Tags are version-level, not recipe-level.
 
 ## Existing Behavior
 - New Version currently copies ingredients and instructions from a selected existing version.
@@ -46,6 +51,5 @@ Associate Author, Source, Info, Description, and Tags with a recipe version and 
 - Individual .kap recipe imports use the recipe and version IDs from the file; importing into a different existing recipe as a new version needs design.
 
 ## Open Questions
-- What are the exact descriptions and interaction steps for the four creation choices?
-- How should the imported recipe-level details be presented for selection, and which details can be applied?
+- What are the exact interaction steps for the four creation choices?
 - How should .kap import resolve other conflicts when attaching content to the current recipe?
