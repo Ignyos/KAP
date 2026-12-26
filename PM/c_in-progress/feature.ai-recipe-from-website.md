@@ -43,6 +43,7 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 - Provide in-app guidance linking to Google's API-key setup and pricing information, including its free tier, possible charges, and tier-dependent data terms.
 - Show actionable errors without displaying the API key.
 - Save the generated recipe in IndexedDB without a general review step; users can edit it afterward using the existing recipe workflow. Prompt for authorship when unidentified and for choices about detected sub-recipes before saving.
+- Store Author on the recipe version as part of the [recipe version creation and source work](feature.recipe-version-creation-source.md); the current test implementation stores it on the recipe.
 - When a website is the source, save its URL as the version's Source; do not automatically add it to the recipe-wide description. The current test implementation still saves it in the description.
 - If the website cannot be retrieved, show an error and let the user retry or cancel rather than creating a recipe.
 - If required recipe data is missing or invalid, show an error and create nothing.
