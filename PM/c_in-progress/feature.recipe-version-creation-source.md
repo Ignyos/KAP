@@ -22,6 +22,10 @@ Associate Source, Info, Description, and Tags with a recipe version and offer mu
 - When copying a version, copy everything, including ingredients, instructions, Source, Info, Description, and Tags. Users can edit the new version afterward.
 - Create manually lets the user select ingredients, instructions, Source, Info, Description, and Tags to copy from an existing version before editing the new version. All choices start unchecked, so the user can also copy nothing and start empty.
 - A .kap file for a different recipe can be used to create a new version of the current recipe.
+- When importing a .kap file as a version, use the current database's parent recipe ID rather than the file's recipe ID.
+- Match imported ingredient names to existing database ingredients using case-insensitive exact names and use the matching local ingredients. Create a local ingredient when no match exists.
+- Assume local ingredient names do not collide for this import. [Prevent name collisions](../a_backlog/task.prevent-name-collisions.md) covers collision prevention across item and other naming paths.
+- Generate a new local version ID for a .kap file imported as a new version.
 - When importing a .kap file, ask the user whether to use the file's stored Source, the .kap filename, or no Source. Offer the stored Source when it is present.
 - Populate new versions with version-level details supplied by AI or .kap imports.
 - When a .kap or AI import contains details that remain recipe-level, ask the user which imported details to apply to the existing recipe. Info, Description, and Tags are version-level, not recipe-level.
@@ -35,6 +39,6 @@ Associate Source, Info, Description, and Tags with a recipe version and offer mu
 ## Open Questions
 - What are the exact descriptions and interaction steps for the four creation choices?
 - How should the imported recipe-level details be presented for selection, and which details can be applied?
-- How should .kap import resolve IDs, conflicts, and version naming when attaching content to the current recipe?
+- How should .kap import resolve other conflicts and version naming when attaching content to the current recipe?
 - How should AI-created versions handle nested recipes and the existing import choices?
 - How should version Source be represented in individual recipe export and import?
