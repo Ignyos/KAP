@@ -26,6 +26,9 @@ Associate Source, Info, Description, and Tags with a recipe version and offer mu
 - Match imported ingredient names to existing database ingredients using case-insensitive exact names and use the matching local ingredients. Create a local ingredient when no match exists.
 - Assume local ingredient names do not collide for this import. [Prevent name collisions](../a_backlog/task.prevent-name-collisions.md) covers collision prevention across item and other naming paths.
 - Generate a new local version ID for a .kap file imported as a new version.
+- Offer the imported recipe name, imported version name, or a user-entered version name. Default the user-entered name to the .kap filename.
+- Include unit names in .kap exports. Match imported units to clear local equivalents; otherwise let the user select or create a unit, or leave it unspecified.
+- Map instruction ingredient references to the local ingredients chosen during import; do not retain unresolved foreign IDs. Preserve separate ingredient entries.
 - When importing a .kap file, ask the user whether to use the file's stored Source, the .kap filename, or no Source. Offer the stored Source when it is present.
 - Populate new versions with version-level details supplied by AI or .kap imports.
 - When a .kap or AI import contains details that remain recipe-level, ask the user which imported details to apply to the existing recipe. Info, Description, and Tags are version-level, not recipe-level.
@@ -39,6 +42,6 @@ Associate Source, Info, Description, and Tags with a recipe version and offer mu
 ## Open Questions
 - What are the exact descriptions and interaction steps for the four creation choices?
 - How should the imported recipe-level details be presented for selection, and which details can be applied?
-- How should .kap import resolve other conflicts and version naming when attaching content to the current recipe?
+- How should .kap import resolve other conflicts when attaching content to the current recipe?
 - How should AI-created versions handle nested recipes and the existing import choices?
 - How should version Source be represented in individual recipe export and import?

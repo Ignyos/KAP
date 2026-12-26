@@ -15,3 +15,4 @@ Ensure that all paths for adding or altering items, units of measure, and other 
 - How should existing collisions be identified and resolved without losing data or relationships?
 - How should an operation report and resolve a collision?
 - How should concurrent operations and imports enforce the same naming rules?
+- Should units use a normalized-name index to support case-insensitive lookup and collision prevention, and how should existing collisions be handled before enforcing uniqueness?
