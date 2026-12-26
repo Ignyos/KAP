@@ -4,11 +4,14 @@ Working branch: feature/recipe-version-source
 Production deployment date: Pending deployment
 
 ## Purpose
-Associate Source with a recipe version and offer multiple ways to create a new version of an existing recipe.
+Associate Source, Info, Description, and Tags with a recipe version and offer multiple ways to create a new version of an existing recipe.
 
 ## Confirmed Direction
 - Source belongs to a recipe version, not the recipe as a whole. It is optional, editable free text.
-- No preservation or migration of existing developer data is required for this change.
+- Move Info, Description, and Tags to recipe versions in this task. The [recipe version detail UI refactor](../a_backlog/feature.recipe-version-detail-ui.md) is separate work.
+- Preserve existing user recipe Info, Description, and Tags by copying their recipe-level values to every existing version. These are shared current values, not recovered historical version-specific values.
+- Preserve those details for recipes without a version when their first version is created. Preservation of developer test data is not required.
+- Verify backup and restore, including existing backups, and follow the [DB Change Deployment Gate Checklist](../README.md#db-change-deployment-gate-checklist) before deployment.
 - A website URL is stored as the version's Source, not automatically in the recipe-wide description.
 - When creating a version, present four choices with short descriptions, similar to the Add Recipe workflow:
   - **Create manually**
@@ -16,17 +19,21 @@ Associate Source with a recipe version and offer multiple ways to create a new v
   - **Create with AI**
   - **Copy from current version**
 - Copy defaults to the currently displayed version and allows the user to select another existing version.
+- When copying a version, copy everything, including ingredients, instructions, Source, Info, Description, and Tags. Users can edit the new version afterward.
+- Create manually lets the user select ingredients, instructions, Source, Info, Description, and Tags to copy from an existing version before editing the new version. All choices start unchecked, so the user can also copy nothing and start empty.
 - A .kap file for a different recipe can be used to create a new version of the current recipe.
-- When a .kap or AI import contains recipe-level details, ask the user which imported details to apply to the existing recipe.
+- When importing a .kap file, ask the user whether to use the file's stored Source, the .kap filename, or no Source. Offer the stored Source when it is present.
+- Populate new versions with version-level details supplied by AI or .kap imports.
+- When a .kap or AI import contains details that remain recipe-level, ask the user which imported details to apply to the existing recipe. Info, Description, and Tags are version-level, not recipe-level.
 
 ## Existing Behavior
 - New Version currently copies ingredients and instructions from a selected existing version.
 - AI recipe import currently creates recipe-level records and stores Source on the recipe. A website URL is also copied to the recipe description.
+- Info, Description, and Tags are currently stored on the recipe rather than individual versions.
 - Individual .kap recipe imports use the recipe and version IDs from the file; importing into a different existing recipe as a new version needs design.
 
 ## Open Questions
 - What are the exact descriptions and interaction steps for the four creation choices?
-- What should be copied, including Source, when a version is based on another version?
 - How should the imported recipe-level details be presented for selection, and which details can be applied?
 - How should .kap import resolve IDs, conflicts, and version naming when attaching content to the current recipe?
 - How should AI-created versions handle nested recipes and the existing import choices?
