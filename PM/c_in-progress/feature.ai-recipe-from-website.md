@@ -8,6 +8,7 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 
 ## Related Work
 - [AI-friendly recipe draft import](../b_planned/feature.ai-friendly-recipe-draft-import.md) covers a provider-independent file produced with an external AI tool and imported into KAP without requiring AI-generated record IDs.
+- [Recipe version creation and Source](./feature.recipe-version-creation-source.md) covers version-specific Source and creating a version with AI or other inputs.
 - Whether Gemini should use that draft format or share its validation and creation logic remains open. This task retains the previously agreed native Gemini requirements; the draft import's review flow has not been decided.
 
 ## Requirements
@@ -42,7 +43,7 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 - Provide in-app guidance linking to Google's API-key setup and pricing information, including its free tier, possible charges, and tier-dependent data terms.
 - Show actionable errors without displaying the API key.
 - Save the generated recipe in IndexedDB without a general review step; users can edit it afterward using the existing recipe workflow. Prompt for authorship when unidentified and for choices about detected sub-recipes before saving.
-- When a website is the source, save its URL in the recipe description.
+- When a website is the source, save its URL as the version's Source; do not automatically add it to the recipe-wide description. The current test implementation still saves it in the description.
 - If the website cannot be retrieved, show an error and let the user retry or cancel rather than creating a recipe.
 - If required recipe data is missing or invalid, show an error and create nothing.
 - Require a recipe name and at least one ingredient before creating the main recipe. The main recipe and sub-recipes may have no instructions.
