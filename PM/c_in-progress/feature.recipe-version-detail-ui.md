@@ -10,6 +10,7 @@ Make the selected recipe version and its details easier to find while keeping in
 - The recipe name visually ties its versions together.
 - Info, Description, and Tags belong to the selected recipe version.
 - Keep the version selector visible near the recipe name, with access to creating a new version.
+- A newly created recipe's first version initially uses the recipe name.
 - Show a compact summary of populated version details inside the expanded details area; hide it when the area is collapsed.
 - Switching versions updates the displayed summary and details.
 - Keep ingredients and instructions readily accessible without requiring users to fill in optional details.
@@ -37,6 +38,7 @@ Make the selected recipe version and its details easier to find while keeping in
 - Verified the compact header at 390px: no `Version` label, right-aligned `+ Version`, and an icon-only accordion chevron with no padding.
 - Browser-tested tag creation, search, reuse, removal, and Escape dismissal; checked picker positioning at 320px and desktop width.
 - Browser-tested version rename, note editing, clone navigation, historical-version deletion, and collapse behavior on an isolated local origin.
+- Browser-tested that a manually created recipe's first version uses the recipe name; focused tests also cover AI-created recipes and preservation of existing version names.
 - Focused version-detail regression tests cover editing, errors, clone and delete actions, cancellation, selection, and the collapsed summary.
 - JavaScript syntax check passed.
 - Repository test suite passed with 119 tests.
