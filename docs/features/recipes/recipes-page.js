@@ -2607,16 +2607,21 @@
     var allKnownTags = normalizeTags(allRecipeTags);
     var dropdownOpen = false;
 
-    var lead = document.createElement('div');
-    lead.className = 'recipe-tags-lead';
+    var header = document.createElement('div');
+    header.className = 'recipe-tags-header';
+
+    var heading = document.createElement('h3');
+    heading.className = 'recipe-detail-section-heading';
+    heading.textContent = 'Tags';
+    header.appendChild(heading);
 
     var buttonWrap = document.createElement('div');
     buttonWrap.className = 'recipe-tags-picker';
 
     var pickerButton = document.createElement('button');
     pickerButton.type = 'button';
-    pickerButton.className = 'recipe-tags-button';
-    pickerButton.textContent = '\ud83c\udff7';
+    pickerButton.className = 'accordion-new-button';
+    pickerButton.textContent = '+ Tag';
     pickerButton.setAttribute('aria-label', 'Add or select recipe tag');
     pickerButton.setAttribute('aria-haspopup', 'menu');
     pickerButton.setAttribute('aria-expanded', 'false');
@@ -2716,7 +2721,8 @@
     dropdown.appendChild(optionsWrap);
     buttonWrap.appendChild(pickerButton);
     buttonWrap.appendChild(dropdown);
-    lead.appendChild(buttonWrap);
+    header.appendChild(buttonWrap);
+    content.appendChild(header);
 
     var tagsWrap = document.createElement('div');
     tagsWrap.className = 'recipe-tags-list';
@@ -2725,15 +2731,7 @@
       var emptyTag = document.createElement('span');
       emptyTag.className = 'recipe-tag-empty';
 
-      var emptyTagArrow = document.createElement('span');
-      emptyTagArrow.className = 'recipe-tag-empty-arrow';
-      emptyTagArrow.textContent = '\u2190';
-      emptyTag.appendChild(emptyTagArrow);
-
-      var emptyTagText = document.createElement('span');
-      emptyTagText.className = 'recipe-tag-empty-text';
-      emptyTagText.textContent = 'Click to add tags';
-      emptyTag.appendChild(emptyTagText);
+      emptyTag.textContent = 'No tags';
 
       tagsWrap.appendChild(emptyTag);
     } else {
@@ -2762,8 +2760,7 @@
       });
     }
 
-    lead.appendChild(tagsWrap);
-    content.appendChild(lead);
+    content.appendChild(tagsWrap);
   }
 
   async function appendRecipeDetailsTabbedSection(container, record, hooks, availableVersions, activeVersion, latestVersion, allRecipeTags) {
@@ -2778,13 +2775,20 @@
     var header = document.createElement('div');
     header.className = 'recipe-detail-tabs-header';
 
+    var collapseButton = document.createElement('button');
+    collapseButton.type = 'button';
+    var detailsCollapsed = isDetailsBlockCollapsed();
+    collapseButton.className = 'recipe-detail-tabs-collapse' + (detailsCollapsed ? ' is-collapsed' : '');
+    collapseButton.setAttribute('aria-label', detailsCollapsed ? 'Expand recipe details' : 'Collapse recipe details');
+    collapseButton.setAttribute('aria-expanded', detailsCollapsed ? 'false' : 'true');
+    collapseButton.addEventListener('click', function () {
+      setDetailsBlockCollapsed(!isDetailsBlockCollapsed());
+      renderDetailInto(container, record, hooks, activeVersion ? activeVersion.id : null);
+    });
+    header.appendChild(collapseButton);
+
     var versionControl = document.createElement('div');
     versionControl.className = 'recipe-version-control';
-
-    var versionLabel = document.createElement('span');
-    versionLabel.className = 'recipe-version-control-label';
-    versionLabel.textContent = 'Version';
-    versionControl.appendChild(versionLabel);
 
     var versionSelect = document.createElement('select');
     versionSelect.className = 'recipe-version-select';
@@ -2800,11 +2804,15 @@
       await renderDetailInto(container, record, hooks, versionSelect.value);
     });
     versionControl.appendChild(versionSelect);
+    header.appendChild(versionControl);
+
+    var headerActions = document.createElement('div');
+    headerActions.className = 'recipe-detail-tabs-header-actions';
 
     var newVersionButton = document.createElement('button');
     newVersionButton.type = 'button';
-    newVersionButton.className = 'recipe-version-new-button';
-    newVersionButton.textContent = '+ New version';
+    newVersionButton.className = 'accordion-new-button';
+    newVersionButton.textContent = '+ Version';
     newVersionButton.addEventListener('click', async function () {
       var choice = await window.KaPUI.ShowNewVersionModal({
         availableVersions: availableVersions,
@@ -2824,20 +2832,8 @@
         await renderDetailInto(container, record, hooks, createdVersion.id);
       }
     });
-    versionControl.appendChild(newVersionButton);
-    header.appendChild(versionControl);
-
-    var collapseButton = document.createElement('button');
-    collapseButton.type = 'button';
-    var detailsCollapsed = isDetailsBlockCollapsed();
-    collapseButton.className = 'recipe-detail-tabs-collapse' + (detailsCollapsed ? ' is-collapsed' : '');
-    collapseButton.textContent = detailsCollapsed ? 'More details' : 'Less details';
-    collapseButton.setAttribute('aria-expanded', detailsCollapsed ? 'false' : 'true');
-    collapseButton.addEventListener('click', function () {
-      setDetailsBlockCollapsed(!isDetailsBlockCollapsed());
-      renderDetailInto(container, record, hooks, activeVersion ? activeVersion.id : null);
-    });
-    header.appendChild(collapseButton);
+    headerActions.appendChild(newVersionButton);
+    header.appendChild(headerActions);
 
     detailsCard.appendChild(header);
 
@@ -2874,10 +2870,6 @@
       body.appendChild(infoHeading);
       appendInformationTabContent(body, record);
 
-      var tagsHeading = document.createElement('h3');
-      tagsHeading.className = 'recipe-detail-section-heading';
-      tagsHeading.textContent = 'Tags';
-      body.appendChild(tagsHeading);
       appendTagsTabContent(body, container, record, hooks, activeVersion ? activeVersion.id : null, allRecipeTags);
 
       detailsCard.appendChild(body);

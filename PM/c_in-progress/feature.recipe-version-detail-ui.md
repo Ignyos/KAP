@@ -24,12 +24,16 @@ Make the selected recipe version and its details easier to find while keeping in
 
 ## Implementation Notes
 - Added a visible version selector and `+ New version` control above the details block.
-- Replaced the old four-tab details card with a compact summary and `More details` / `Less details` control.
+- Replaced the old four-tab details card with a compact summary and chevron accordion control.
+- The details header uses a left-aligned chevron-only accordion control, the version selector next to it, and a right-aligned `+ Version` action; the extra `Version` label was removed.
 - Kept Description, Information, and Tags editing available inside the expanded details block.
+- The Tags section uses a right-aligned `+ Tag` action, searchable picker, removable tag pills, and a `No tags` empty state.
 - Existing ingredients and instructions remain outside and below the details block.
 
 ## Validation
 - Local browser test passed for recipe creation, version switching controls, details collapse/expand, compact servings summary, and new-version creation.
 - Local 390px viewport test passed without horizontal overflow; the version controls wrap and details remain readable.
+- Verified the compact header at 390px: no `Version` label, right-aligned `+ Version`, and an icon-only accordion chevron with no padding.
+- Browser-tested tag creation, search, reuse, removal, and Escape dismissal; checked picker positioning at 320px and desktop width.
 - JavaScript syntax check passed.
 - Repository test suite passed with 119 tests.
