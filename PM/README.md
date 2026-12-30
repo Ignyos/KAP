@@ -36,6 +36,10 @@ Task documents are organized by status:
 - `e_release-candidate/`: Tasks merged into dev and approved for inclusion in the next production release.
 - `f_done/`: Tasks successfully deployed to production.
 
+After a release is published and deployment is confirmed, its Done task
+documents are to be deleted or archived. The cleanup method remains to be
+defined.
+
 ## Interactive Workflow
 
 Run `.\pm-workflow.ps1` from PowerShell 7, or choose **PM Workflow** in VS Code's
