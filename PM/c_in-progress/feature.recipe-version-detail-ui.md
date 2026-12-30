@@ -20,7 +20,7 @@ Make the selected recipe version and its details easier to find while keeping in
 
 ## Open Questions
 - How should version-specific details be represented in recipe imports, exports, and version copies?
-- What should the details layout and editing interactions be on different screen sizes?
+- The details layout and editing interactions are confirmed for desktop and responsive mobile; review final import/export behavior separately.
 
 ## Implementation Notes
 - Added a visible version selector and `+ New version` control above the details block.
@@ -30,5 +30,6 @@ Make the selected recipe version and its details easier to find while keeping in
 
 ## Validation
 - Local browser test passed for recipe creation, version switching controls, details collapse/expand, compact servings summary, and new-version creation.
+- Local 390px viewport test passed without horizontal overflow; the version controls wrap and details remain readable.
 - JavaScript syntax check passed.
 - Repository test suite passed with 119 tests.
