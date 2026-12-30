@@ -1097,6 +1097,11 @@ body.has-whats-new .tab-nav {
   border-radius: 0.625rem 0.625rem 0 0;
 }
 
+.recipe-detail-tabs-header:last-child {
+  border-bottom: 0;
+  border-radius: 0.625rem;
+}
+
 .recipe-version-control {
   display: flex;
   align-items: center;
