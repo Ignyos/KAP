@@ -255,6 +255,8 @@ test('separate linked recipes retain repeated ingredients and inherit the main a
   const records = state.saved[0];
   const main = records.listRecords.find((record) => record.name === 'Main');
   const child = records.listRecords.find((record) => record.name === 'Base recipe');
+  assert.equal(records.recipeVersions.find((version) => version.recipeId === main.id).versionName, main.name);
+  assert.equal(records.recipeVersions.find((version) => version.recipeId === child.id).versionName, child.name);
   assert.equal(child.author, 'Creator');
   assert.deepEqual(child.source, main.source);
   const mainItems = records.listRecordItems.filter((item) => item.listRecordId === main.id);
