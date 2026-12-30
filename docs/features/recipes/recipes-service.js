@@ -649,11 +649,11 @@
     return normalizeVersionRecord(latestVersion);
   }
 
-  async function createInitialRecipeVersion(recipeRecord, database) {
+  async function createInitialRecipeVersion(recipeRecord, versionName, database) {
     var versionRecord = {
       id: window.KaPIds.NewId(),
       recipeId: recipeRecord.id,
-      versionName: getDefaultVersionName(),
+      versionName: versionName,
       parentVersionId: '',
       createdDate: recipeRecord.createdDate,
       updatedDate: recipeRecord.updatedDate,
@@ -678,7 +678,7 @@
       return;
     }
 
-    await createInitialRecipeVersion(recipeRecord, database);
+    await createInitialRecipeVersion(recipeRecord, getDefaultVersionName(), database);
     await syncLatestVersionSnapshot(recipeId, database);
   }
 
@@ -702,7 +702,7 @@
     };
 
     await window.KaPDB.upsert(window.KaPStores.STORE_NAMES.LIST_RECORDS, record);
-    await createInitialRecipeVersion(record);
+    await createInitialRecipeVersion(record, record.name);
     return record;
   }
 

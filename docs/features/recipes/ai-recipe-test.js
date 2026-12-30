@@ -516,7 +516,7 @@
           ingredientRefs: [], timer: instruction.timer };
       });
       records[names.RECIPE_VERSIONS].push({
-        id: window.KaPIds.NewId(), recipeId: node.id, versionName: 'AI import', parentVersionId: '',
+        id: window.KaPIds.NewId(), recipeId: node.id, versionName: recipe.name, parentVersionId: '',
         createdDate: timestamp, updatedDate: timestamp, versionNote: '',
         snapshotItems: snapshotItems, snapshotInstructions: snapshotInstructions
       });
