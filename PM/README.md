@@ -121,8 +121,13 @@ documents present on main as the primary source and the release diff for
 verification. Candidate status changes must therefore reach main before Release.
 After a pushed release and the sync step, Release offers to move all candidates
 to Done only after explicit confirmation of successful production deployment
-and entry of its date. It stages and displays the task moves and link updates
-for review, then separately asks to commit them on main and push the commit.
+and entry of its date. It checks destination conflicts, lists previously Done
+tracked task documents, and separately offers to delete them, defaulting to No.
+Missing or invalid deployment dates and incoming relative Markdown links prevent
+deletion until resolved; declining or blocking cleanup leaves the previous tasks
+in place. It stages and displays
+deletions, task moves, and link updates for review, then separately asks to
+commit them on main and push the commit.
 Pushing main may trigger another production deployment. After the push, it
 offers a separate main-to-dev sync using the existing PR workflow. The release
 tag remains on the original release commit. If an action is declined or fails,

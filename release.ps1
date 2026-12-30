@@ -23,6 +23,24 @@ function Get-ReleaseCandidateFingerprint {
   return (($Candidates | ForEach-Object { "$($_.Path):$($_.Hash)" }) -join "`n")
 }
 
+function Get-PreviousDoneSnapshot {
+  param([string]$RootPath)
+  $folder = Join-Path $RootPath 'PM\f_done'
+  if (-not (Test-Path -LiteralPath $folder -PathType Container)) { throw "Required status folder not found: $folder" }
+  $tracked = & git -c core.quotepath=false ls-files --cached -- 'PM/f_done'
+  if ($LASTEXITCODE -ne 0) { throw 'Unable to list tracked Done tasks.' }
+  $trackedPaths = @{}
+  foreach ($path in $tracked) { $trackedPaths[[IO.Path]::GetFullPath((Join-Path $RootPath $path))] = $true }
+  return @(Get-ChildItem -LiteralPath $folder -Filter '*.md' -File | Sort-Object Name | ForEach-Object {
+    if ($trackedPaths.ContainsKey($_.FullName)) {
+      [pscustomobject]@{ Path = $_.FullName; Hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+    }
+    else {
+      Write-Warning "Skipping untracked or ignored Done task: $($_.FullName)"
+    }
+  })
+}
+
 function Invoke-Git {
   param(
     [Parameter(Mandatory = $true)]
@@ -532,6 +550,49 @@ Instructions:
       if ($currentBranch -ne 'main' -or $currentHead -ne $releaseHead -or
           -not [string]::IsNullOrWhiteSpace($currentStatus) -or $currentCandidates -cne $candidateFingerprint) {
         throw 'Repository or release candidates changed after release; no tasks were moved.'
+      }
+      $null = Get-PMTaskMoves -RootPath $repoRoot -Paths @($candidates.Path) -DestinationFolder 'f_done' -DeploymentDate $date
+      $previousDone = @(Get-PreviousDoneSnapshot -RootPath $repoRoot)
+      $doneFingerprint = Get-ReleaseCandidateFingerprint -Candidates $previousDone
+      $deletePreviousDone = $false
+      if ($previousDone.Count) {
+        Write-Host 'Previous tracked Done tasks:' -ForegroundColor Cyan
+        $previousDone | ForEach-Object { Write-Host "  - $([IO.Path]::GetFileName($_.Path))" }
+        if (Confirm-YesNo -Prompt 'Delete the listed previous Done task documents?' -DefaultNo) {
+          $invalidDates = @($previousDone | Where-Object {
+            $content = [string](Get-Content -LiteralPath $_.Path -Raw)
+            $matches = [regex]::Matches($content, '(?m)^Production deployment date: (?<date>[^\r\n]+)\r?$')
+            $parsedDate = [datetime]::MinValue
+            $matches.Count -ne 1 -or
+              -not [datetime]::TryParseExact($matches[0].Groups['date'].Value, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::None, [ref]$parsedDate) -or $parsedDate.Date -gt (Get-Date).Date
+          })
+          $links = @(Get-PMTaskIncomingLinks -RootPath $repoRoot -Targets @($previousDone.Path))
+          if ($invalidDates.Count) {
+            Write-Warning 'Previous Done tasks need a valid production deployment date before cleanup:'
+            $invalidDates | ForEach-Object { Write-Host "  - $([IO.Path]::GetFileName($_.Path))" }
+          }
+          if ($links.Count) {
+            Write-Warning 'Previous Done tasks have incoming relative Markdown links. No previous tasks will be deleted; resolve these links before cleanup:'
+            $links | ForEach-Object {
+              Write-Host "  - $([IO.Path]::GetRelativePath($repoRoot, $_.Source)) -> $([IO.Path]::GetRelativePath($repoRoot, $_.Target))"
+            }
+          }
+          if (-not $invalidDates.Count -and -not $links.Count) {
+            $deletePreviousDone = $true
+          }
+        }
+      }
+      if ((Invoke-Git -Args @('branch', '--show-current') -CaptureOutput) -ne 'main' -or
+          (Invoke-Git -Args @('rev-parse', 'HEAD^{commit}') -CaptureOutput) -ne $releaseHead -or
+          -not [string]::IsNullOrWhiteSpace((Invoke-Git -Args @('status', '--porcelain') -CaptureOutput)) -or
+          (Get-ReleaseCandidateFingerprint -Candidates @(Get-ReleaseCandidateSnapshot -RootPath $repoRoot)) -cne $candidateFingerprint -or
+          (Get-ReleaseCandidateFingerprint -Candidates @(Get-PreviousDoneSnapshot -RootPath $repoRoot)) -cne $doneFingerprint) {
+        throw 'Repository or task documents changed during cleanup review; no tasks were deleted or moved.'
+      }
+      $null = Get-PMTaskMoves -RootPath $repoRoot -Paths @($candidates.Path) -DestinationFolder 'f_done' -DeploymentDate $date
+      if ($deletePreviousDone) {
+        foreach ($task in $previousDone) { Remove-Item -LiteralPath $task.Path -ErrorAction Stop }
       }
       Move-PMTaskDocuments -RootPath $repoRoot -Paths @($candidates.Path) -DestinationFolder 'f_done' -DeploymentDate $date
       Invoke-Git -Args @('add', '-A')

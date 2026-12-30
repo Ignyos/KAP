@@ -17,6 +17,7 @@ Today, In review means merged into dev and awaiting approval to merge into produ
 - The Release flow's AI release-notes prompt uses Release candidate task documents as the primary source, with the diff retained as backup and verification.
 - The Release flow warns when In-review tasks exist that are not Release candidates, because their code ships with the release regardless.
 - After a successful release, the workflow offers to bulk-move all Release candidate tasks to Done with one shared production deployment date.
+- Before moving candidates, list previous Done tasks and separately offer to delete them. Check for incoming relative Markdown links and destination conflicts first.
 - Moving to Done keeps its existing deployment-date requirement.
 - Update `tests/pm-workflow.test.js` fixtures and add coverage for the new status behavior.
 
@@ -24,6 +25,8 @@ Today, In review means merged into dev and awaiting approval to merge into produ
 - None currently.
 
 ## Implementation and Validation
-- Implementation is in progress on the current dev working tree; no production deployment has occurred.
-- A pushed release offers the bulk move after the sync step only when the operator confirms successful production deployment and provides its date. The changes remain uncommitted for review and separate propagation to dev.
+- The release-candidate workflow was included in the 2026-12-07 release; the previous-Done cleanup changes are not yet deployed.
+- A pushed release offers the bulk move after the sync step only when the operator confirms successful production deployment and provides its date. Post-release changes require separate review, commit, and push approvals.
+- Previous-Done cleanup preserves linked tasks or tasks without valid deployment dates and stops on destination conflicts; untracked or ignored files are not deleted.
+- The release workflow suite passed 25 tests, and three focused PM task-move tests passed after the cleanup changes.
 - The release workflow suite passed 15 tests, and four focused PM status-move tests passed. A full PM workflow run also exposed the existing shared-branch choice-label test mismatch.

@@ -145,7 +145,9 @@ function Read-Host { param($Prompt) if ($Prompt -match 'Merge main into local de
 test('release uses candidate documents and warns about in-review work without moving tasks on NoPush', t => {
   const fixture = createRepo(t, false, true);
   const candidate = path.join(fixture.repo, 'PM', 'e_release-candidate', 'feature.one.md');
+  const previous = path.join(fixture.repo, 'PM', 'f_done', 'feature.old.md');
   fs.writeFileSync(candidate, '# One\nProduction deployment date: Pending deployment\n');
+  fs.writeFileSync(previous, '# Old\nProduction deployment date: 2025-01-01\n');
   fs.writeFileSync(path.join(fixture.repo, 'PM', 'd_in-review', 'feature.other.md'), '# Other\n');
   run('git', ['add', '--all'], fixture.repo);
   run('git', ['commit', '-m', 'add tasks'], fixture.repo);
@@ -159,11 +161,13 @@ function Read-Host { param($Prompt) if ($Prompt -match 'Approve this notice file
   assert.match(result.stdout, /In-review tasks are not marked as release candidates/);
   assert.match(result.stdout, /feature.other.md/);
   assert.doesNotMatch(result.stdout, /Has production deployment succeeded/);
+  assert.doesNotMatch(result.stdout, /Delete the listed previous Done/);
   const prompt = fs.readFileSync(path.join(fixture.repo, 'prompt.txt'), 'utf8');
   assert.match(prompt, /PM\/e_release-candidate\/feature.one.md/);
   assert.match(prompt, /primary source/);
   assert.match(prompt, /release\/rel-.*\.txt/);
   assert.equal(fs.existsSync(candidate), true);
+  assert.equal(fs.existsSync(previous), true);
 });
 
 test('after a pushed release and deployment confirmation, candidates move together with links and one date', t => {
@@ -194,6 +198,116 @@ function Read-Host {
   assert.equal(fs.readFileSync(path.join(fixture.repo, 'README.md'), 'utf8'), '[One](PM/f_done/feature.one.md)\n');
   assert.match(run('git', ['status', '--porcelain'], fixture.repo), /feature.one.md/);
   assert.match(result.stdout, /remain staged and uncommitted/);
+});
+
+function cleanupReleaseFixture(t, candidateName = 'feature.new.md') {
+  const fixture = createRepo(t, false, true);
+  const candidate = path.join(fixture.repo, 'PM', 'e_release-candidate', candidateName);
+  const previous = path.join(fixture.repo, 'PM', 'f_done', 'feature.old.md');
+  fs.writeFileSync(candidate, '# New\nProduction deployment date: Pending deployment\n');
+  fs.writeFileSync(previous, '# Old\nProduction deployment date: 2025-01-01\n');
+  return { ...fixture, candidate, previous };
+}
+
+function runCleanupRelease(fixture, cleanupAnswer = "return ''") {
+  const command = `
+function Set-Clipboard { param($Value) }
+function Read-Host {
+  param($Prompt)
+  if ($Prompt -match 'Delete the listed previous Done') { Write-Host "CLEANUP_PROMPT"; ${cleanupAnswer} }
+  if ($Prompt -match 'Approve this notice file|Has production deployment succeeded') { return 'y' }
+  if ($Prompt -match 'Date of successful') { return '2026-01-01' }
+  return ''
+}
+& .\\release.ps1
+`;
+  return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    cwd: fixture.repo, encoding: 'utf8'
+  });
+}
+
+test('approved previous Done cleanup deletes only tracked tasks and stages the candidate move', t => {
+  const fixture = cleanupReleaseFixture(t);
+  const ignored = path.join(fixture.repo, 'PM', 'f_done', 'ignored.md');
+  fs.writeFileSync(path.join(fixture.repo, '.gitignore'), 'PM/f_done/ignored.md\n');
+  fs.writeFileSync(ignored, 'keep\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add tasks'], fixture.repo);
+  const result = runCleanupRelease(fixture, "return 'y'");
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /CLEANUP_PROMPT/);
+  assert.equal(fs.existsSync(fixture.previous), false);
+  assert.equal(fs.existsSync(ignored), true);
+  assert.equal(fs.existsSync(path.join(fixture.repo, 'PM', 'f_done', '.gitkeep')), true);
+  assert.match(fs.readFileSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.new.md'), 'utf8'), /2026-01-01/);
+  const staged = run('git', ['diff', '--cached', '--name-status', '--no-renames'], fixture.repo);
+  assert.match(staged, /D\s+PM\/f_done\/feature.old.md/);
+  assert.match(staged, /A\s+PM\/f_done\/feature.new.md/);
+});
+
+test('declined previous Done cleanup preserves old tasks and still moves candidates', t => {
+  const fixture = cleanupReleaseFixture(t);
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add tasks'], fixture.repo);
+  const result = runCleanupRelease(fixture);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /CLEANUP_PROMPT/);
+  assert.equal(fs.existsSync(fixture.previous), true);
+  assert.equal(fs.existsSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.new.md')), true);
+});
+
+test('incoming relative Markdown links block previous Done cleanup but not candidate moves', t => {
+  const fixture = cleanupReleaseFixture(t);
+  fs.writeFileSync(path.join(fixture.repo, 'README.md'), '[Old](PM/f_done/feature.old.md#details)\n');
+  fs.mkdirSync(path.join(fixture.repo, 'guide'));
+  fs.writeFileSync(path.join(fixture.repo, 'guide', 'references.md'),
+    '[reference]: <../PM/f_done/feature%2Eold.md>\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add tasks and references'], fixture.repo);
+  const result = runCleanupRelease(fixture, "return 'y'");
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /incoming relative Markdown links/);
+  assert.match(result.stdout, /README.md/);
+  assert.match(result.stdout, /references.md/);
+  assert.match(result.stdout, /CLEANUP_PROMPT/);
+  assert.equal(fs.existsSync(fixture.previous), true);
+  assert.equal(fs.existsSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.new.md')), true);
+});
+
+test('a previous Done task without a deployment date is not deleted', t => {
+  const fixture = cleanupReleaseFixture(t);
+  fs.writeFileSync(fixture.previous, '# Old\nProduction deployment date: Pending deployment\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add tasks'], fixture.repo);
+  const result = runCleanupRelease(fixture, "return 'y'");
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /need a valid production deployment date/);
+  assert.equal(fs.existsSync(fixture.previous), true);
+  assert.equal(fs.existsSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.new.md')), true);
+});
+
+test('a candidate filename conflict stops before previous Done cleanup', t => {
+  const fixture = cleanupReleaseFixture(t, 'feature.old.md');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add conflicting tasks'], fixture.repo);
+  const result = runCleanupRelease(fixture, "return 'y'");
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /Destination already exists/);
+  assert.doesNotMatch(result.stdout, /CLEANUP_PROMPT/);
+  assert.equal(fs.existsSync(fixture.previous), true);
+  assert.equal(fs.existsSync(fixture.candidate), true);
+});
+
+test('changes during previous Done cleanup approval stop before deleting or moving tasks', t => {
+  const fixture = cleanupReleaseFixture(t);
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add tasks'], fixture.repo);
+  const result = runCleanupRelease(fixture,
+    "Add-Content -LiteralPath 'PM\\f_done\\feature.old.md' -Value 'changed'; return 'y'");
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /changed during cleanup review/);
+  assert.match(fs.readFileSync(fixture.previous, 'utf8'), /changed/);
+  assert.equal(fs.existsSync(fixture.candidate), true);
 });
 
 test('approved post-release task commit is pushed and synced without moving the release tag', t => {
