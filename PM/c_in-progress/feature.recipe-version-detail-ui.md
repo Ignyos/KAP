@@ -10,7 +10,7 @@ Make the selected recipe version and its details easier to find while keeping in
 - The recipe name visually ties its versions together.
 - Info, Description, and Tags belong to the selected recipe version.
 - Keep the version selector visible near the recipe name, with access to creating a new version.
-- Show a compact summary of populated version details and provide a More details control for the description, source, full info, tags, and editing.
+- Show a compact summary of populated version details inside the expanded details area; hide it when the area is collapsed.
 - Switching versions updates the displayed summary and details.
 - Keep ingredients and instructions readily accessible without requiring users to fill in optional details.
 
@@ -28,6 +28,7 @@ Make the selected recipe version and its details easier to find while keeping in
 - The details header uses a left-aligned chevron-only accordion control, the version selector next to it, and a right-aligned `+ Version` action; the extra `Version` label was removed.
 - Kept Description, Information, and Tags editing available inside the expanded details block.
 - The Tags section uses a right-aligned `+ Tag` action, searchable picker, removable tag pills, and a `No tags` empty state.
+- The expanded details area restores version name, note, clone, and delete controls.
 - Existing ingredients and instructions remain outside and below the details block.
 
 ## Validation
@@ -35,5 +36,7 @@ Make the selected recipe version and its details easier to find while keeping in
 - Local 390px viewport test passed without horizontal overflow; the version controls wrap and details remain readable.
 - Verified the compact header at 390px: no `Version` label, right-aligned `+ Version`, and an icon-only accordion chevron with no padding.
 - Browser-tested tag creation, search, reuse, removal, and Escape dismissal; checked picker positioning at 320px and desktop width.
+- Browser-tested version rename, note editing, clone navigation, historical-version deletion, and collapse behavior on an isolated local origin.
+- Focused version-detail regression tests cover editing, errors, clone and delete actions, cancellation, selection, and the collapsed summary.
 - JavaScript syntax check passed.
 - Repository test suite passed with 119 tests.
