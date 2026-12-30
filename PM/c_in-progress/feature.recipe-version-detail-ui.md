@@ -21,3 +21,14 @@ Make the selected recipe version and its details easier to find while keeping in
 ## Open Questions
 - How should version-specific details be represented in recipe imports, exports, and version copies?
 - What should the details layout and editing interactions be on different screen sizes?
+
+## Implementation Notes
+- Added a visible version selector and `+ New version` control above the details block.
+- Replaced the old four-tab details card with a compact summary and `More details` / `Less details` control.
+- Kept Description, Information, and Tags editing available inside the expanded details block.
+- Existing ingredients and instructions remain outside and below the details block.
+
+## Validation
+- Local browser test passed for recipe creation, version switching controls, details collapse/expand, compact servings summary, and new-version creation.
+- JavaScript syntax check passed.
+- Repository test suite passed with 119 tests.

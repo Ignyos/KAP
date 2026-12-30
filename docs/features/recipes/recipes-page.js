@@ -7,12 +7,7 @@
   var TAGS_SECTION_VISIBLE_KEY = 'kap.recipeTagsSectionVisible';
   var BATCH_SIZE_STATE_KEY = 'kap.recipeBatchSizeState';
   var LAST_VIEWED_VERSION_KEY = 'kap.recipeLastViewedVersion';
-  var DETAILS_ACTIVE_SECTION_KEY = 'kap.recipeDetailsActiveSection';
   var DETAILS_COLLAPSED_KEY = 'kap.recipeDetailsCollapsed';
-  var DETAILS_SECTION_INFORMATION = 'information';
-  var DETAILS_SECTION_DESCRIPTION = 'description';
-  var DETAILS_SECTION_VERSIONS = 'versions';
-  var DETAILS_SECTION_TAGS = 'tags';
   var versionNoteFocusTargets = {};
 
   async function showError(message) {
@@ -1576,27 +1571,6 @@
     }
   }
 
-  function getActiveDetailsSection() {
-    var state = readLocalJsonState(DETAILS_ACTIVE_SECTION_KEY);
-    var value = String(state.active || '').toLowerCase();
-    if (
-      value !== DETAILS_SECTION_INFORMATION
-      && value !== DETAILS_SECTION_DESCRIPTION
-      && value !== DETAILS_SECTION_VERSIONS
-      && value !== DETAILS_SECTION_TAGS
-    ) {
-      return DETAILS_SECTION_INFORMATION;
-    }
-
-    return value;
-  }
-
-  function setActiveDetailsSection(sectionName) {
-    writeLocalJsonState(DETAILS_ACTIVE_SECTION_KEY, {
-      active: String(sectionName || '').toLowerCase() || DETAILS_SECTION_INFORMATION
-    });
-  }
-
   function isDetailsBlockCollapsed() {
     var state = readLocalJsonState(DETAILS_COLLAPSED_KEY);
     return state.collapsed === true;
@@ -2524,7 +2498,6 @@
       }
 
       markVersionNameForFocus(record.id, createdVersion.id);
-      setActiveDetailsSection(DETAILS_SECTION_VERSIONS);
       await renderDetailInto(container, record, hooks, createdVersion.id);
     });
     toolbar.appendChild(newVersionButton);
@@ -3495,7 +3468,7 @@
 
     var hint = document.createElement('p');
     hint.className = 'recipe-batch-size-hint';
-    hint.textContent = 'Recipe source quantities stay the same.';
+    hint.textContent = 'Note: some ingredients may not scale proportionally and instructions may need adjustment.';
     textWrap.appendChild(hint);
 
     row.appendChild(textWrap);
