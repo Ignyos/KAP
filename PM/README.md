@@ -37,8 +37,8 @@ Task documents are organized by status:
 - `f_done/`: Tasks successfully deployed to production.
 
 After a release is published and deployment is confirmed, its Done task
-documents are to be deleted or archived. The cleanup method remains to be
-defined.
+documents are to be deleted. Release notes summarize the release, and Git
+history retains the task documents.
 
 ## Interactive Workflow
 
