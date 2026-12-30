@@ -893,6 +893,7 @@ body.has-whats-new .tab-nav {
   margin-bottom: 0.5rem;
 }
 
+.recipe-batch-size-label,
 .recipe-ingredients-title,
 .recipe-instructions-title {
   margin: 0;
@@ -1575,6 +1576,7 @@ body.has-whats-new .tab-nav {
   }
 }
 
+.recipe-batch-size-hint,
 .recipe-ingredients-empty,
 .recipe-instructions-empty {
   margin: 0;
@@ -2487,6 +2489,7 @@ body.has-whats-new .tab-nav {
 
 .modal-batch-stepper {
   display: grid;
+  margin-top: 1rem;
   grid-template-columns: repeat(3, 1fr);
   align-items: center;
   width: 12rem;
@@ -3200,19 +3203,6 @@ body.has-whats-new .tab-nav {
   display: grid;
   gap: 0.25rem;
   min-width: 0;
-}
-
-.recipe-batch-size-label {
-  color: var(--color-text);
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-
-.recipe-batch-size-hint {
-  margin: 0;
-  color: var(--color-muted);
-  font-size: 0.86rem;
-  line-height: 1.35;
 }
 
 .recipe-batch-size-stepper-wrap {

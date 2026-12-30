@@ -3427,7 +3427,7 @@
     var textWrap = document.createElement('div');
     textWrap.className = 'recipe-batch-size-text';
 
-    var label = document.createElement('label');
+    var label = document.createElement('h3');
     label.className = 'recipe-batch-size-label';
     label.textContent = 'Batch Size';
     textWrap.appendChild(label);

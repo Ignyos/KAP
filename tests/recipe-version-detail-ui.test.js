@@ -40,6 +40,7 @@ function harness(collapsed = false) {
     KaPDB: { isAiRecipeTest: false },
     KaPRouter: { navigate: (url) => calls.push(['navigate', url]) },
     KaPUI: {
+      BuildBatchSizeStepper: () => ({ node: new Element('div') }),
       ShowAlert: async ({ message }) => calls.push(['error', message]),
       ShowRecipeCloneModal: async () => ({ name: 'Recipe copy' }),
       ShowConfirm: async () => true
@@ -60,6 +61,7 @@ function harness(collapsed = false) {
   const source = fs.readFileSync(file, 'utf8').replace(
     '  window.KaPRecipesPage = {',
     `  window.renderVersionDetailsForTest = appendRecipeDetailsTabbedSection;
+       window.renderBatchSizeForTest = appendBatchSizeSection;
        appendDescriptionTabContent = function () {};
        appendInformationTabContent = function () {};
        appendTagsTabContent = function () {};
@@ -117,6 +119,15 @@ test('expanded details restore version editing and keep the selector name in syn
   await note.listeners.change();
   assert.equal(note.value, 'Revised note');
   assert.deepEqual(state.calls[3], ['error', 'Cannot save note']);
+});
+
+test('batch size uses a section heading and the hint styling hook', () => {
+  const state = harness();
+  state.window.renderBatchSizeForTest(state.container, state.record, state.hooks, state.version.id, 1);
+  const heading = find(state.shell, (e) => e.textContent === 'Batch Size');
+  const hint = find(state.shell, (e) => e.className === 'recipe-batch-size-hint');
+  assert.equal(heading.tag, 'h3');
+  assert.equal(hint.tag, 'p');
 });
 
 test('expanded details retain existing recipe author and source without a summary', async () => {

@@ -32,6 +32,7 @@ Make the selected recipe version and its details easier to find while keeping in
 - The Tags section uses a right-aligned `+ Tag` action, searchable picker, removable tag pills, and a `No tags` empty state.
 - The expanded details area restores version name, note, clone, and delete controls.
 - Existing ingredients and instructions remain outside and below the details block.
+- The Batch Size heading and note match the adjacent section headings and empty-state text.
 
 ## Validation
 - Local browser test passed for recipe creation, version switching controls, details collapse/expand, and new-version creation.
