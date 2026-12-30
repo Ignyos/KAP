@@ -2457,15 +2457,18 @@
       return;
     }
 
-    var nameSection = document.createElement('div');
+    var nameSection = document.createElement('label');
     nameSection.className = 'recipe-version-name-section';
     var originalVersionName = activeVersion.versionName || '';
+
+    var nameLabel = document.createElement('span');
+    nameLabel.className = 'recipe-info-label';
+    nameLabel.textContent = 'Version name';
+    nameSection.appendChild(nameLabel);
 
     var versionNameInput = document.createElement('input');
     versionNameInput.className = 'recipe-version-name-input';
     versionNameInput.type = 'text';
-    versionNameInput.placeholder = 'Version name (e.g., 2026-05-03 14:30)';
-    versionNameInput.setAttribute('aria-label', 'Version name');
     versionNameInput.value = originalVersionName;
     nameSection.appendChild(versionNameInput);
 
@@ -2494,15 +2497,18 @@
     });
     content.appendChild(nameSection);
 
-    var noteSection = document.createElement('div');
+    var noteSection = document.createElement('label');
     noteSection.className = 'recipe-version-note-section';
     var originalVersionNote = activeVersion.versionNote || '';
+
+    var noteLabel = document.createElement('span');
+    noteLabel.className = 'recipe-info-label';
+    noteLabel.textContent = 'Version notes (optional)';
+    noteSection.appendChild(noteLabel);
 
     var noteInput = document.createElement('textarea');
     noteInput.className = 'recipe-version-note-input';
     noteInput.rows = 4;
-    noteInput.placeholder = 'Optional version note';
-    noteInput.setAttribute('aria-label', 'Version note');
     noteInput.value = originalVersionNote;
     noteSection.appendChild(noteInput);
 
@@ -2807,22 +2813,18 @@
       var body = document.createElement('div');
       body.className = 'recipe-detail-tabs-body';
 
-      var summary = document.createElement('div');
-      summary.className = 'recipe-detail-summary';
-
-      var info = getRecipeInformation(record);
-      var summaryItems = [];
-      if (info.prepMinutes != null) summaryItems.push('Prep ' + info.prepMinutes + ' min');
-      if (info.cookMinutes != null) summaryItems.push('Cook ' + info.cookMinutes + ' min');
-      if (info.servings) summaryItems.push('Serves ' + info.servings);
-      if (record.author) summaryItems.push('Author: ' + record.author);
-      if (record.source && record.source.value) summaryItems.push('Source: ' + record.source.value);
-
-      var summaryText = document.createElement('p');
-      summaryText.className = 'recipe-detail-summary-text';
-      summaryText.textContent = summaryItems.length > 0 ? summaryItems.join(' · ') : 'No additional details';
-      summary.appendChild(summaryText);
-      body.appendChild(summary);
+      if (record.author && !window.KaPDB.isAiRecipeTest) {
+        var authorText = document.createElement('p');
+        authorText.className = 'recipe-detail-metadata';
+        authorText.textContent = 'Author: ' + record.author;
+        body.appendChild(authorText);
+      }
+      if (record.source && record.source.value && (!window.KaPDB.isAiRecipeTest || record.source.type !== 'file')) {
+        var sourceText = document.createElement('p');
+        sourceText.className = 'recipe-detail-metadata';
+        sourceText.textContent = 'Source: ' + record.source.value;
+        body.appendChild(sourceText);
+      }
 
       var versionHeading = document.createElement('h3');
       versionHeading.className = 'recipe-detail-section-heading';

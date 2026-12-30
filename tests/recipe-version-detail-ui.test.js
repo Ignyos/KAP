@@ -37,6 +37,7 @@ function harness(collapsed = false) {
     setItem: (key, value) => data.set(key, value)
   };
   const window = {
+    KaPDB: { isAiRecipeTest: false },
     KaPRouter: { navigate: (url) => calls.push(['navigate', url]) },
     KaPUI: {
       ShowAlert: async ({ message }) => calls.push(['error', message]),
@@ -84,10 +85,14 @@ function harness(collapsed = false) {
 test('expanded details restore version editing and keep the selector name in sync', async () => {
   const state = harness();
   await state.render();
-  const name = find(state.shell, (e) => e.attributes['aria-label'] === 'Version name');
-  const note = find(state.shell, (e) => e.attributes['aria-label'] === 'Version note');
+  const nameLabel = find(state.shell, (e) => e.tag === 'label' && e.children[0]?.textContent === 'Version name');
+  const noteLabel = find(state.shell, (e) => e.tag === 'label' && e.children[0]?.textContent === 'Version notes (optional)');
+  const name = nameLabel && find(nameLabel, (e) => e.tag === 'input');
+  const note = noteLabel && find(noteLabel, (e) => e.tag === 'textarea');
   const select = find(state.shell, (e) => e.attributes['aria-label'] === 'Select recipe version');
   assert.ok(name && note && select);
+  assert.equal(find(state.shell, (e) => e.className === 'recipe-detail-summary'), null);
+  assert.equal(find(state.shell, (e) => e.textContent === 'No additional details'), null);
   assert.equal(note.value, 'Initial note');
 
   name.value = ' Updated ';
@@ -114,6 +119,32 @@ test('expanded details restore version editing and keep the selector name in syn
   assert.deepEqual(state.calls[3], ['error', 'Cannot save note']);
 });
 
+test('expanded details retain existing recipe author and source without a summary', async () => {
+  const state = harness();
+  state.record.author = 'Recipe author';
+  state.record.source = { type: 'file', value: 'recipe.pdf' };
+  await state.render();
+  assert.ok(find(state.shell, (e) => e.textContent === 'Author: Recipe author'));
+  assert.ok(find(state.shell, (e) => e.textContent === 'Source: recipe.pdf'));
+  assert.equal(find(state.shell, (e) => e.className === 'recipe-detail-summary'), null);
+});
+
+test('AI test details avoid duplicating author and file source already shown elsewhere', async () => {
+  const state = harness();
+  state.window.KaPDB.isAiRecipeTest = true;
+  state.record.author = 'Recipe author';
+  state.record.source = { type: 'file', value: 'recipe.pdf' };
+  await state.render();
+  assert.equal(find(state.shell, (e) => e.textContent === 'Author: Recipe author'), null);
+  assert.equal(find(state.shell, (e) => e.textContent === 'Source: recipe.pdf'), null);
+
+  const urlState = harness();
+  urlState.window.KaPDB.isAiRecipeTest = true;
+  urlState.record.source = { type: 'url', value: 'https://example.test/recipe' };
+  await urlState.render();
+  assert.ok(find(urlState.shell, (e) => e.textContent === 'Source: https://example.test/recipe'));
+});
+
 test('clone and delete act on the selected version', async () => {
   const state = harness();
   await state.render();
@@ -138,11 +169,11 @@ test('cancelled clone and delete do not change recipes', async () => {
   assert.deepEqual(state.calls, []);
 });
 
-test('collapsed details hide the summary and controls while retaining the selector', async () => {
+test('collapsed details hide version controls while retaining the selector', async () => {
   const state = harness(true);
   await state.render();
   assert.equal(find(state.shell, (e) => e.textContent === 'Serves 4'), null);
-  assert.equal(find(state.shell, (e) => e.attributes['aria-label'] === 'Version name'), null);
+  assert.equal(find(state.shell, (e) => e.className === 'recipe-version-name-input'), null);
   const select = find(state.shell, (e) => e.attributes['aria-label'] === 'Select recipe version');
   assert.ok(select);
   select.value = 'other';

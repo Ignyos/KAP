@@ -996,6 +996,7 @@ body.has-whats-new .tab-nav {
   border-color: var(--color-brand);
 }
 
+.recipe-version-name-section,
 .recipe-version-note-section {
   display: grid;
   gap: 0.5rem;
@@ -1178,11 +1179,10 @@ body.has-whats-new .tab-nav {
   padding: 0.875rem 1rem;
 }
 
-.recipe-detail-summary-text {
+.recipe-detail-metadata {
   margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
-  line-height: 1.4;
+  color: var(--color-muted);
+  font-size: 0.86rem;
 }
 
 .recipe-detail-section-heading {

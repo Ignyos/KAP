@@ -15,7 +15,7 @@ Associate Author, Source, Info, Description, and Tags with a recipe version and 
 ## Version-Creation Design
 - Source belongs to a recipe version, not the recipe as a whole. It is optional, editable free text.
 - Author belongs to a recipe version, not the recipe as a whole, and is optional.
-- Move Info, Description, and Tags to recipe versions in this task. The [recipe version detail UI refactor](../a_backlog/feature.recipe-version-detail-ui.md) is separate work.
+- Move Info, Description, and Tags to recipe versions in this task. The [recipe version detail UI refactor](feature.recipe-version-detail-ui.md) is separate work.
 - Preserve existing user recipe Info, Description, and Tags by copying their recipe-level values to every existing version. These are shared current values, not recovered historical version-specific values.
 - Preserve existing recipe authors in the same way, copying them to every existing version.
 - Preserve existing AI recipe sources by copying the stored URL or filename as free text to every existing version. Leave existing descriptions untouched.
