@@ -1,6 +1,6 @@
 # Recipe Version Detail UI
 
-Working branch: Pending assignment
+Working branch: feature/recipe-version-detail-ui
 Production deployment date: Pending deployment
 
 ## Purpose
