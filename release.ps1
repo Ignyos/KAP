@@ -92,6 +92,143 @@ function Confirm-YesNo {
   return $value -match "^(y|yes)$"
 }
 
+function Get-PreviousDoneBranches {
+  param([object[]]$Tasks)
+
+  $branches = @{}
+  foreach ($task in $Tasks) {
+    $content = [string](Get-Content -LiteralPath $task.Path -Raw)
+    $matches = [regex]::Matches($content, '(?m)^Working branch: (?<value>[^\r\n]+)\r?$')
+    if ($matches.Count -ne 1) {
+      Write-Warning "Cannot identify a single working branch for $($task.Path); review it manually."
+      continue
+    }
+    $branch = $matches[0].Groups['value'].Value.Trim()
+    if ($branch -eq 'Pending assignment') { continue }
+    $null = & git check-ref-format --branch $branch 2>&1
+    if ($LASTEXITCODE -ne 0 -or $branch -in @('main', 'dev')) {
+      Write-Warning "Skipping invalid or shared working branch '$branch'."
+      continue
+    }
+    $branches[$branch] = $true
+  }
+  return @($branches.Keys | Sort-Object)
+}
+
+function Invoke-PreviousDoneBranchCleanup {
+  param([string[]]$Branches, [string]$TaskCommit, [string]$ReleaseHead)
+
+  if (-not $Branches.Count) { return }
+  Write-Host 'Working branches associated with deleted Done tasks:' -ForegroundColor Cyan
+  $Branches | ForEach-Object { Write-Host "  - $_" }
+  Invoke-Git -Args @('fetch', 'origin', 'main', 'dev')
+  if ((Invoke-Git -Args @('rev-parse', 'origin/main^{commit}') -CaptureOutput) -ne $TaskCommit) {
+    Write-Warning 'origin/main changed after the task commit. No branches were deleted; review the listed branches manually.'
+    return
+  }
+  $devHead = Invoke-Git -Args @('rev-parse', 'origin/dev^{commit}') -CaptureOutput
+  & git merge-base --is-ancestor $TaskCommit $devHead
+  if ($LASTEXITCODE -eq 1) {
+    Write-Warning 'Post-release task changes are not synced to origin/dev. No branches were deleted; review the listed branches manually after syncing.'
+    return
+  }
+  if ($LASTEXITCODE -ne 0) { throw 'Unable to verify that origin/dev contains the post-release task changes.' }
+  if ((Invoke-Git -Args @('branch', '--show-current') -CaptureOutput) -ne 'main' -or
+      (Invoke-Git -Args @('rev-parse', 'HEAD^{commit}') -CaptureOutput) -ne $TaskCommit -or
+      -not [string]::IsNullOrWhiteSpace((Invoke-Git -Args @('status', '--porcelain') -CaptureOutput))) {
+    Write-Warning 'The working tree changed. No branches were deleted; review the listed branches manually.'
+    return
+  }
+
+  $assigned = @{}
+  foreach ($tree in @('HEAD', 'origin/dev')) {
+    $taskPaths = Invoke-Git -Args @('ls-tree', '-z', '-r', '--name-only', $tree, '--', 'PM') -CaptureOutput
+    foreach ($taskPath in @($taskPaths -split [char]0 | Where-Object { $_ -match '^PM/[a-f]_[^/]+/.+\.md$' })) {
+      $content = Invoke-Git -Args @('show', "${tree}:$taskPath") -CaptureOutput
+      $matches = [regex]::Matches($content, '(?m)^Working branch: (?<value>[^\r\n]+)\r?$')
+      if ($matches.Count -ne 1) {
+        Write-Warning "Cannot verify working-branch assignments in ${tree}:$taskPath. No branches were deleted."
+        return
+      }
+      $assigned[$matches[0].Groups['value'].Value.Trim()] = $true
+    }
+  }
+
+  $remoteOutput = Invoke-Git -Args @('ls-remote', '--heads', 'origin') -CaptureOutput
+  $remoteHeads = @{}
+  foreach ($line in ($remoteOutput -split "`n")) {
+    if (-not $line.Trim()) { continue }
+    if ($line -notmatch '^(?<hash>[0-9a-f]+)\s+refs/heads/(?<branch>.+)$') {
+      throw "Unable to parse origin branch listing: $line"
+    }
+    $remoteHeads[$Matches.branch] = $Matches.hash
+  }
+  $copies = @()
+  foreach ($branch in $Branches) {
+    if ($assigned.ContainsKey($branch)) {
+      Write-Warning "Skipping '$branch': another task on main or origin/dev still references it."
+      continue
+    }
+    $localHash = Invoke-Git -Args @('rev-parse', '--verify', "refs/heads/$branch") -CaptureOutput -AllowFailure
+    foreach ($copy in @(
+      @{ Location = 'local'; Hash = $localHash },
+      @{ Location = 'origin'; Hash = $remoteHeads[$branch] }
+    )) {
+      if (-not $copy.Hash) { continue }
+      $objectType = Invoke-Git -Args @('cat-file', '-t', $copy.Hash) -CaptureOutput -AllowFailure
+      $included = $false
+      if ($objectType -eq 'commit') {
+        & git merge-base --is-ancestor $copy.Hash $ReleaseHead
+        if ($LASTEXITCODE -eq 0) { $included = $true }
+        elseif ($LASTEXITCODE -ne 1) { throw "Unable to verify $($copy.Location) branch '$branch'." }
+      }
+      $copies += [pscustomobject]@{ Branch = $branch; Location = $copy.Location; Hash = $copy.Hash; Included = $included }
+    }
+  }
+  if (-not $copies.Count) {
+    Write-Host 'No eligible local or origin branches were found.' -ForegroundColor Yellow
+    return
+  }
+  Write-Host 'Branch copies available for cleanup (release ancestry is checked per copy):' -ForegroundColor Cyan
+  $copies | ForEach-Object {
+    $status = if ($_.Included) { 'included in release' } else { 'not verified in release' }
+    Write-Host "  - $($_.Location): $($_.Branch) [$($_.Hash)] ($status)"
+  }
+  if (-not (Confirm-YesNo -Prompt 'Delete the listed eligible local and origin branch copies?' -DefaultNo)) { return }
+  $unverified = @($copies | Where-Object { -not $_.Included })
+  $deleteUnverified = $false
+  if ($unverified.Count) {
+    Write-Warning 'The following branch copies may contain unpublished work; squash-merged branches can also appear here:'
+    $unverified | ForEach-Object { Write-Host "  - $($_.Location): $($_.Branch) [$($_.Hash)]" }
+    $deleteUnverified = Confirm-YesNo -Prompt 'Also delete these unverified branch copies, including any unpublished work?' -DefaultNo
+  }
+  Invoke-Git -Args @('fetch', 'origin', 'main', 'dev')
+  if ((Invoke-Git -Args @('rev-parse', 'origin/dev^{commit}') -CaptureOutput) -ne $devHead -or
+      (Invoke-Git -Args @('rev-parse', 'origin/main^{commit}') -CaptureOutput) -ne $TaskCommit -or
+      (Invoke-Git -Args @('branch', '--show-current') -CaptureOutput) -ne 'main' -or
+      (Invoke-Git -Args @('rev-parse', 'HEAD^{commit}') -CaptureOutput) -ne $TaskCommit -or
+      -not [string]::IsNullOrWhiteSpace((Invoke-Git -Args @('status', '--porcelain') -CaptureOutput))) {
+    throw 'Repository or origin branches changed during branch cleanup approval. No branches were deleted.'
+  }
+  try {
+    foreach ($copy in $copies) {
+      if (-not $copy.Included -and -not $deleteUnverified) { continue }
+      if ($copy.Location -eq 'local') {
+        $current = Invoke-Git -Args @('rev-parse', '--verify', "refs/heads/$($copy.Branch)") -CaptureOutput -AllowFailure
+        if ($current -ne $copy.Hash) { throw "Local branch '$($copy.Branch)' changed; remaining branch cleanup stopped." }
+        Invoke-Git -Args @('branch', '-D', '--', $copy.Branch)
+      }
+      else {
+        Invoke-Git -Args @('push', "--force-with-lease=refs/heads/$($copy.Branch):$($copy.Hash)", 'origin', ":refs/heads/$($copy.Branch)")
+      }
+    }
+  }
+  catch {
+    Write-Warning 'Branch cleanup stopped; some branch copies may already have been deleted. Review the listed branches before continuing manually.'
+    throw
+  }
+}
+
 function Update-AssetVersionReferences {
   param(
     [Parameter(Mandatory = $true)]
@@ -591,7 +728,13 @@ Instructions:
         throw 'Repository or task documents changed during cleanup review; no tasks were deleted or moved.'
       }
       $null = Get-PMTaskMoves -RootPath $repoRoot -Paths @($candidates.Path) -DestinationFolder 'f_done' -DeploymentDate $date
+      $previousBranches = @()
       if ($deletePreviousDone) {
+        $previousBranches = @(Get-PreviousDoneBranches -Tasks $previousDone)
+        if ($previousBranches.Count) {
+          Write-Host 'Associated working branches (branch deletion is reviewed separately after sync):' -ForegroundColor Cyan
+          $previousBranches | ForEach-Object { Write-Host "  - $_" }
+        }
         foreach ($task in $previousDone) { Remove-Item -LiteralPath $task.Path -ErrorAction Stop }
       }
       Move-PMTaskDocuments -RootPath $repoRoot -Paths @($candidates.Path) -DestinationFolder 'f_done' -DeploymentDate $date
@@ -650,6 +793,9 @@ Instructions:
       catch {
         Write-Warning 'Post-release task changes were pushed to main but were not confirmed synced to dev. Inspect the sync state before retrying.'
         throw
+      }
+      if ($deletePreviousDone) {
+        Invoke-PreviousDoneBranchCleanup -Branches $previousBranches -TaskCommit $taskCommit -ReleaseHead $releaseHead
       }
     }
     else {

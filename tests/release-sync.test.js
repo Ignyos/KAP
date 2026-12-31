@@ -310,6 +310,201 @@ test('changes during previous Done cleanup approval stop before deleting or movi
   assert.equal(fs.existsSync(fixture.candidate), true);
 });
 
+function branchCleanup(fixture, branches, { approve = false, unverified = false, onApprove = '' } = {}) {
+  const quote = value => `'${value.replace(/'/g, "''")}'`;
+  const command = `
+$ErrorActionPreference = 'Stop'
+$WhatIfMode = $false
+$tokens = $null
+$parseErrors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(${quote(releaseScript)}, [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count) { throw $parseErrors[0] }
+foreach ($name in @('Invoke-Git', 'Confirm-YesNo', 'Invoke-PreviousDoneBranchCleanup')) {
+  $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+  Invoke-Expression $definition.Extent.Text
+}
+function Read-Host {
+  param($Prompt)
+  if ($Prompt -match 'Also delete these unverified') { return '${unverified ? 'y' : 'n'}' }
+  if ($Prompt -match 'Delete the listed eligible') { ${onApprove}; return '${approve ? 'y' : 'n'}' }
+  throw "Unexpected prompt: $Prompt"
+}
+$head = & git rev-parse 'main^{commit}'
+Invoke-PreviousDoneBranchCleanup -Branches @(${branches.map(quote).join(',')}) -TaskCommit $head -ReleaseHead $head
+`;
+  return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    cwd: fixture.repo, encoding: 'utf8'
+  });
+}
+
+function syncedBranchFixture(t) {
+  const fixture = createRepo(t, false, true);
+  fs.writeFileSync(path.join(fixture.repo, 'PM', 'd_in-review', 'active.md'),
+    '# Active\nWorking branch: feature/active\nProduction deployment date: Pending deployment\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add active task'], fixture.repo);
+  run('git', ['push', 'origin', 'main'], fixture.repo);
+  run('git', ['switch', 'dev'], fixture.repo);
+  run('git', ['merge', '--no-edit', 'main'], fixture.repo);
+  run('git', ['push', 'origin', 'dev'], fixture.repo);
+  run('git', ['switch', 'main'], fixture.repo);
+  run('git', ['branch', 'feature/included'], fixture.repo);
+  run('git', ['branch', 'feature/active'], fixture.repo);
+  run('git', ['switch', '-c', 'feature/unverified'], fixture.repo);
+  fs.writeFileSync(path.join(fixture.repo, 'unreleased.txt'), 'unreleased\n');
+  run('git', ['add', 'unreleased.txt'], fixture.repo);
+  run('git', ['commit', '-m', 'unreleased work'], fixture.repo);
+  run('git', ['switch', 'main'], fixture.repo);
+  run('git', ['push', 'origin', 'feature/included', 'feature/active', 'feature/unverified'], fixture.repo);
+  return fixture;
+}
+
+test('Done branch cleanup deletes approved included copies but protects active and unverified branches', t => {
+  const fixture = syncedBranchFixture(t);
+  const result = branchCleanup(fixture, ['feature/included', 'feature/active', 'feature/unverified'], { approve: true });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /another task on main or origin\/dev still references it/);
+  assert.match(result.stdout, /may contain unpublished work/);
+  assert.equal(run('git', ['branch', '--list', 'feature/included'], fixture.repo), '');
+  assert.equal(run('git', ['ls-remote', '--heads', 'origin', 'feature/included'], fixture.repo), '');
+  for (const branch of ['feature/active', 'feature/unverified']) {
+    assert.ok(run('git', ['branch', '--list', branch], fixture.repo));
+    assert.ok(run('git', ['ls-remote', '--heads', 'origin', branch], fixture.repo));
+  }
+});
+
+test('Done branch cleanup protects branches referenced by tasks with non-ASCII paths', t => {
+  const fixture = syncedBranchFixture(t);
+  const folder = path.join(fixture.repo, 'PM', 'd_in-review');
+  run('git', ['mv', path.join(folder, 'active.md'), path.join(folder, 'café.md')], fixture.repo);
+  run('git', ['commit', '-m', 'rename active task'], fixture.repo);
+  run('git', ['push', 'origin', 'main'], fixture.repo);
+  run('git', ['switch', 'dev'], fixture.repo);
+  run('git', ['merge', '--no-edit', 'main'], fixture.repo);
+  run('git', ['push', 'origin', 'dev'], fixture.repo);
+  run('git', ['switch', 'main'], fixture.repo);
+  const result = branchCleanup(fixture, ['feature/active'], { approve: true });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /another task on main or origin\/dev still references it/);
+  assert.ok(run('git', ['branch', '--list', 'feature/active'], fixture.repo));
+  assert.ok(run('git', ['ls-remote', '--heads', 'origin', 'feature/active'], fixture.repo));
+});
+
+test('Done branch cleanup requires separate approval before deleting unverified copies', t => {
+  const fixture = syncedBranchFixture(t);
+  const result = branchCleanup(fixture, ['feature/unverified'], { approve: true, unverified: true });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(run('git', ['branch', '--list', 'feature/unverified'], fixture.repo), '');
+  assert.equal(run('git', ['ls-remote', '--heads', 'origin', 'feature/unverified'], fixture.repo), '');
+});
+
+test('Done branch cleanup does nothing without approval or before task changes reach dev', t => {
+  const fixture = syncedBranchFixture(t);
+  let result = branchCleanup(fixture, ['feature/included']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.ok(run('git', ['branch', '--list', 'feature/included'], fixture.repo));
+  fs.writeFileSync(path.join(fixture.repo, 'new-main.txt'), 'new main\n');
+  run('git', ['add', 'new-main.txt'], fixture.repo);
+  run('git', ['commit', '-m', 'unsynced task change'], fixture.repo);
+  run('git', ['push', 'origin', 'main'], fixture.repo);
+  result = branchCleanup(fixture, ['feature/included'], { approve: true });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /not synced to origin\/dev/);
+  assert.ok(run('git', ['branch', '--list', 'feature/included'], fixture.repo));
+  assert.ok(run('git', ['ls-remote', '--heads', 'origin', 'feature/included'], fixture.repo));
+});
+
+test('Done branch cleanup stops if origin/main changes during approval', t => {
+  const fixture = syncedBranchFixture(t);
+  run('git', ['switch', '-c', 'new-main'], fixture.repo);
+  fs.writeFileSync(path.join(fixture.repo, 'new-main.txt'), 'new main\n');
+  run('git', ['add', 'new-main.txt'], fixture.repo);
+  run('git', ['commit', '-m', 'new main work'], fixture.repo);
+  run('git', ['switch', 'main'], fixture.repo);
+  const result = branchCleanup(fixture, ['feature/included'], {
+    approve: true,
+    onApprove: "& git push origin refs/heads/new-main:refs/heads/main"
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /origin branches changed during branch cleanup approval/);
+  assert.ok(run('git', ['branch', '--list', 'feature/included'], fixture.repo));
+  assert.ok(run('git', ['ls-remote', '--heads', 'origin', 'feature/included'], fixture.repo));
+});
+
+test('Done branch cleanup stops if a local branch changes during approval', t => {
+  const fixture = syncedBranchFixture(t);
+  const result = branchCleanup(fixture, ['feature/included'], {
+    approve: true,
+    onApprove: "& git branch -f feature/included feature/unverified"
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /Local branch 'feature\/included' changed/);
+  assert.equal(run('git', ['rev-parse', 'feature/included'], fixture.repo),
+    run('git', ['rev-parse', 'feature/unverified'], fixture.repo));
+  assert.ok(run('git', ['ls-remote', '--heads', 'origin', 'feature/included'], fixture.repo));
+});
+
+test('Done branch cleanup refuses to delete an origin branch changed during approval', t => {
+  const fixture = syncedBranchFixture(t);
+  const result = branchCleanup(fixture, ['feature/included'], {
+    approve: true,
+    onApprove: "& git push --force origin refs/heads/feature/unverified:refs/heads/feature/included"
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /some branch copies may already have been deleted/);
+  assert.match(run('git', ['ls-remote', '--heads', 'origin', 'feature/included'], fixture.repo),
+    new RegExp('^' + run('git', ['rev-parse', 'feature/unverified'], fixture.repo)));
+});
+
+test('a released Done task offers its branch copies after task cleanup is pushed and synced', t => {
+  const fixture = cleanupReleaseFixture(t);
+  fs.writeFileSync(fixture.previous, '# Old\nWorking branch: feature/old\nProduction deployment date: 2025-01-01\n');
+  fs.writeFileSync(fixture.candidate, '# New\nWorking branch: feature/new\nProduction deployment date: Pending deployment\n');
+  run('git', ['add', '--all'], fixture.repo);
+  run('git', ['commit', '-m', 'add tasks'], fixture.repo);
+  run('git', ['branch', 'feature/old'], fixture.repo);
+  run('git', ['push', 'origin', 'feature/old'], fixture.repo);
+  const worktree = path.join(path.dirname(fixture.repo), 'dev-worktree');
+  run('git', ['worktree', 'add', worktree, 'dev'], fixture.repo);
+  const quotedWorktree = worktree.replace(/'/g, "''");
+  const command = `
+function Set-Clipboard { param($Value) }
+$global:syncPrompts = 0
+function Read-Host {
+  param($Prompt)
+  if ($Prompt -match 'Create and merge a main-to-dev PR') {
+    $global:syncPrompts++
+    if ($global:syncPrompts -eq 1) { return 'n' }
+    return 'y'
+  }
+  if ($Prompt -match 'Approve this notice file|Has production deployment succeeded|Delete the listed previous Done|Commit these post-release|Push the post-release|Delete the listed eligible') { return 'y' }
+  if ($Prompt -match 'Date of successful') { return '2026-01-01' }
+  return ''
+}
+function gh {
+  $global:LASTEXITCODE = 0
+  if ($args[1] -eq 'create') { return 'https://example.invalid/pr/1' }
+  if ($args[1] -eq 'merge') {
+    & git -C '${quotedWorktree}' merge --no-edit origin/main | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Test merge failed' }
+    & git -C '${quotedWorktree}' push origin dev | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Test push failed' }
+  }
+  if ($args[1] -eq 'view') { return 'MERGED' }
+}
+& .\\release.ps1
+`;
+  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    cwd: fixture.repo, encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /Working branches associated with deleted Done tasks/);
+  assert.equal(run('git', ['branch', '--list', 'feature/old'], fixture.repo), '');
+  assert.equal(run('git', ['ls-remote', '--heads', 'origin', 'feature/old'], fixture.repo), '');
+  assert.equal(fs.existsSync(fixture.previous), false);
+  assert.equal(fs.existsSync(path.join(fixture.repo, 'PM', 'f_done', 'feature.new.md')), true);
+});
+
 test('approved post-release task commit is pushed and synced without moving the release tag', t => {
   const fixture = createRepo(t, false, true);
   const candidate = path.join(fixture.repo, 'PM', 'e_release-candidate', 'feature.one.md');
