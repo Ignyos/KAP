@@ -125,12 +125,18 @@ and entry of its date. It checks destination conflicts, lists previously Done
 tracked task documents, and separately offers to delete them, defaulting to No.
 Missing or invalid deployment dates and incoming relative Markdown links prevent
 deletion until resolved; declining or blocking cleanup leaves the previous tasks
-in place. It stages and displays
-deletions, task moves, and link updates for review, then separately asks to
-commit them on main and push the commit.
+in place. It stages and displays deletions, task moves, and link updates for
+review, then separately asks to commit them on main and push the commit.
 Pushing main may trigger another production deployment. After the push, it
-offers a separate main-to-dev sync using the existing PR workflow. The release
-tag remains on the original release commit. If an action is declined or fails,
+offers a separate main-to-dev sync using the existing PR workflow. Once the task
+commit is confirmed on origin/dev, the workflow separately offers to delete the
+previous tasks' local and origin working branches, defaulting to No. It skips
+shared branches and branches still assigned to tasks on main or origin/dev,
+checks each branch copy against the release commit, and separately asks before
+deleting copies not verified as included (including possible squash merges).
+If sync is not confirmed or branch metadata cannot be verified, it reports the
+branches for manual review instead. The release tag remains on the original
+release commit. If an action is declined or fails,
 the workflow reports the remaining follow-up; declining the commit leaves
 the changes staged. Test-only, WhatIf, and NoPush runs do not offer this move.
 If deployment is not yet confirmed, move tasks later using task management.

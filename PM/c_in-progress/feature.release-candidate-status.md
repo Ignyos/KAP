@@ -18,6 +18,7 @@ Today, In review means merged into dev and awaiting approval to merge into produ
 - The Release flow warns when In-review tasks exist that are not Release candidates, because their code ships with the release regardless.
 - After a successful release, the workflow offers to bulk-move all Release candidate tasks to Done with one shared production deployment date.
 - Before moving candidates, list previous Done tasks and separately offer to delete them. Check for incoming relative Markdown links and destination conflicts first.
+- After approved previous-Done cleanup is committed, pushed, and synced to dev, separately offer to delete the associated local and origin working branches. Protect shared branches and branches still assigned to tasks; separately confirm deletion of branch copies whose inclusion in the release cannot be verified.
 - Moving to Done keeps its existing deployment-date requirement.
 - Update `tests/pm-workflow.test.js` fixtures and add coverage for the new status behavior.
 
@@ -28,5 +29,6 @@ Today, In review means merged into dev and awaiting approval to merge into produ
 - The release-candidate workflow was included in the 2026-12-07 release; the previous-Done cleanup changes are not yet deployed.
 - A pushed release offers the bulk move after the sync step only when the operator confirms successful production deployment and provides its date. Post-release changes require separate review, commit, and push approvals.
 - Previous-Done cleanup preserves linked tasks or tasks without valid deployment dates and stops on destination conflicts; untracked or ignored files are not deleted.
+- Branch cleanup checks task assignments on main and origin/dev, asks separately about unverified branch copies, and checks for branch changes before deletion. The release workflow suite passed 31 tests after implementation; cleanup also has a regression test for non-ASCII task paths.
 - The release workflow suite passed 25 tests, and three focused PM task-move tests passed after the cleanup changes.
 - The release workflow suite passed 15 tests, and four focused PM status-move tests passed. A full PM workflow run also exposed the existing shared-branch choice-label test mismatch.
