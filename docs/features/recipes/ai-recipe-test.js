@@ -310,6 +310,47 @@
     return matches.find(function (entry) { return entry.id === answer.id; });
   }
 
+  async function applyQuantity(ingredient, entered) {
+    var text = entered.trim();
+    var reviewed = false;
+    while (true) {
+      try {
+        var quantity = window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(text);
+        ingredient.quantityValue = quantity;
+        ingredient.quantityText = text;
+        return reviewed;
+      } catch (error) {
+        if (!error || error.message !== 'Quantity must be a decimal number or fraction.') throw error;
+      }
+
+      reviewed = true;
+      var choice = await ask('Non-numeric quantity: ' + ingredient.name,
+        '"' + text + '" is not a numeric quantity. Is it a non-specific amount?', [{
+          name: 'action', label: 'How should this amount be handled?', options: [
+            { value: 'edit', label: 'Change the quantity' },
+            { value: 'note', label: 'Yes, add it as an ingredient note' },
+            { value: 'blank', label: 'Yes, leave the quantity blank' }
+          ]
+        }]);
+      if (choice.action === 'edit') {
+        var correction = await ask('Correct quantity: ' + ingredient.name,
+          'Enter a number or fraction, or leave the quantity blank.', [
+            { name: 'quantity', label: 'Quantity', value: text }
+          ]);
+        text = correction.quantity.trim();
+        continue;
+      }
+      if (choice.action === 'note') {
+        ingredient.description = [String(ingredient.description || '').trim(), text].filter(Boolean).join('; ');
+      } else if (choice.action !== 'blank') {
+        throw new Error('Choose how to handle the non-numeric quantity.');
+      }
+      ingredient.quantityValue = null;
+      ingredient.quantityText = '';
+      return reviewed;
+    }
+  }
+
   async function makeTree(draft, mainAuthor) {
     var node = {
       id: window.KaPIds.NewId(),
@@ -378,8 +419,7 @@
             'Enter the amount to use in the parent recipe, or leave the original amount unchanged.',
             [{ name: 'quantity', label: 'Quantity (' + (item.unit || 'no unit') + ')', value: originalText }]);
           if (adjusted.quantity.trim() !== originalText) {
-            item.quantityValue = window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(adjusted.quantity);
-            item.quantityText = adjusted.quantity.trim();
+            child.ingredients[j].quantityReviewed = await applyQuantity(item, adjusted.quantity);
           }
         }
         if (combined.intermediate === 'replace') node.ingredients.splice(node.ingredients.indexOf(parentEntry), 1);
@@ -467,7 +507,7 @@
       for (var i = 0; i < node.ingredients.length; i++) {
         var entry = node.ingredients[i];
         var ingredient = entry.data;
-        var missingQuantity = ingredient.quantityValue == null && !key(ingredient.quantityText);
+        var missingQuantity = !entry.quantityReviewed && ingredient.quantityValue == null && !key(ingredient.quantityText);
         var missingUnit = !key(ingredient.unit);
         if (!skipMissing && (missingQuantity || missingUnit)) {
           var fields = [];
@@ -477,8 +517,7 @@
           var missing = await ask('Missing measurement: ' + ingredient.name,
             'You can supply the missing information or leave it blank.', fields);
           if (missingQuantity && missing.quantity.trim()) {
-            ingredient.quantityValue = window.KaPItemEntryRules.normalizeOptionalDecimalQuantity(missing.quantity);
-            ingredient.quantityText = missing.quantity.trim();
+            await applyQuantity(ingredient, missing.quantity);
           }
           if (missingUnit) ingredient.unit = missing.unit.trim();
           skipMissing = missing.skip;

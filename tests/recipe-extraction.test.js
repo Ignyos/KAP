@@ -32,6 +32,8 @@ test('prompt includes inputs, contract, and source-only extraction instructions'
   assert.match(prompt, /parentIngredientIndex/);
   assert.match(prompt, /Do not assume a sub-recipe has the same author/);
   assert.match(prompt, /include its preparation steps in its instructions array/);
+  assert.match(prompt, /Preserve meaningful sub-recipe names/);
+  assert.match(prompt, /generic sub-recipe name.*ingredients or other source context; do not invent details/);
   const filePrompt = buildPrompt(null, ['Dinner']);
   assert.match(filePrompt, /supplied file/);
   assert.doesNotMatch(filePrompt, /Recipe URL:/);

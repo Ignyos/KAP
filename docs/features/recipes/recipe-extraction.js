@@ -36,6 +36,7 @@
       'Do not invent unavailable values. Use null or empty strings for missing optional values, and an empty array for missing tags. Suggest existing or new tag names where appropriate.',
       'Identify each recipe author only when supported by the source; otherwise use null. Do not assume a sub-recipe has the same author as its parent.',
       'Preserve identifiable sub-recipes separately in subRecipes, including their own ingredients, instructions, author, and nested subRecipes. Keep the parent ingredient that refers to the sub-recipe.',
+      'Preserve meaningful sub-recipe names. For a generic sub-recipe name, use a more descriptive name when supported by its ingredients or other source context; do not invent details.',
       'For each sub-recipe, parentIngredientIndex is the zero-based index of the corresponding entry in its immediate parent ingredients array, or null if the relationship is unclear. Do not invent a link.',
       'Keep the original main instructions in source order, including any embedded sub-recipe instructions; also represent identifiable sub-recipe instructions under the sub-recipe. Do not leave out steps.',
       'For each sub-recipe, include its preparation steps in its instructions array, even if those same steps also appear in the main instructions. Do not leave the sub-recipe instructions empty when the source provides them; do not invent missing steps.',

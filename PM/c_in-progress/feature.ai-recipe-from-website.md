@@ -1,6 +1,6 @@
 # Save a Recipe from a Website or File for Personal Use
 
-Working branch: feature/ai-recipe-from-website
+Working branch: feature/ai-recipe-import-follow-up
 Production deployment date: Pending deployment
 
 ## Purpose
@@ -24,6 +24,7 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 - Base the JSON response on the recipe name; ingredients with name, quantity value and text, unit, description, and optional status; ordered instructions with text and optional timer in seconds; recipe times in minutes, servings, yield; and tag names. Represent missing optional values as null or empty.
 - Check Gemini's retrieval metadata when available rather than relying only on generated text.
 - Instruct Gemini to extract details from the page, leave unavailable values empty rather than inventing them, and report when it cannot retrieve or identify a recipe. It may suggest tags based on the recipe.
+- Preserve meaningful sub-recipe names; where a name is generic, a more descriptive name may use its ingredients or other source-supported context without inventing details.
 - Validate the response before creating records.
 - Allow Gemini to suggest new tags as well as use existing tags.
 - Automatically apply suggested existing tags and create and apply suggested new tags.
@@ -48,6 +49,7 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 - Require a recipe name and at least one ingredient before creating the main recipe. The main recipe and sub-recipes may have no instructions.
 - Favor best-effort extraction with few required fields.
 - Before saving, alert the user to missing ingredient quantities or units and allow them to supply the missing information, skip individual entries, or skip all. Quantities and units are optional.
+- If an entered quantity is not numeric, let the user correct it or confirm it is non-specific and either add the text to the ingredient note or leave the quantity blank. Preserve any existing ingredient note and prior import choices.
 - Match generated ingredient names to existing items case-insensitively; create a new item when no exact match exists.
 - Preserve separate ingredient entries when their names repeat.
 - Match generated units to existing unit names or abbreviations; create a unit when there is no match.
@@ -89,6 +91,7 @@ The native Gemini workflow is available on the approved developer host, `kap-dev
 - Links navigate to separate recipes without changing grocery lists. They remain in recipe-version snapshots; a deleted target is shown as unavailable. The test stores an author and source on the recipe, but the existing individual recipe export does not preserve the test author, source-file information, or recipe links.
 - Automated checks use synthetic responses and a mocked provider, not a live Gemini request. The user has also tested a PDF through the development UI; PNG and website tests of the revised unit-matching request are planned.
 - The native Gemini workflow was added to the developer-host entry point behind `kap-dev.ignyos.com` while keeping the localhost test database isolated. The implementation also separates normal AI recipe imports from test-only database writes. Validation: 30 focused AI recipe tests pass.
+- In an authorized website test, the user noted that a generic sub-recipe name could be more descriptive and that entering "To Taste" for a missing quantity stopped the import. The user requested confirmation and an option to add a non-specific amount as an ingredient note, with correction or skipping available.
 
 ## Proposed Response Contract
 Pending confirmation, use the following ID-free shape. The values illustrate types, not a recipe to import.
