@@ -49,11 +49,11 @@ test('AI assets bypass older cached versions and load the current database save 
   const serviceWorker = fs.readFileSync(path.join(docs, 'service-worker.js'), 'utf8');
   const origin = 'http://127.0.0.1:8766';
   const files = [
-    { file: 'data/db.js', legacy: '2026-12-14-ai-import-2' },
-    { file: 'features/recipes/recipe-extraction.js', legacy: '2026-12-23-ai-production-1' },
-    { file: 'features/recipes/ai-recipe-test.js', legacy: '2026-12-23-ai-production-1' }
+    { file: 'data/db.js', legacy: ['2026-12-14-ai-import-2'] },
+    { file: 'features/recipes/recipe-extraction.js', legacy: ['2026-12-23-ai-production-1', '2026-12-31-ai-import-3'] },
+    { file: 'features/recipes/ai-recipe-test.js', legacy: ['2026-12-23-ai-production-1'] }
   ];
-  const legacyUrls = new Set(files.map(({ file, legacy }) => `${origin}/${file}?v=${legacy}`));
+  const legacyUrls = new Set(files.flatMap(({ file, legacy }) => legacy.map(version => `${origin}/${file}?v=${version}`)));
   const listeners = {};
   const self = {
     location: { origin, href: `${origin}/service-worker.js` },

@@ -48,6 +48,17 @@ test('unit-matching prompt includes unit names and guidance without changing the
   assert.doesNotMatch(buildPrompt(url, []), /Existing units:/);
 });
 
+test('prompt requests supported quantities and preserves source alternatives and notes', () => {
+  for (const source of [url, null]) {
+    const prompt = buildPrompt(source, []);
+    assert.match(prompt, /quantityText must be a single matching number in decimal, fraction, or mixed-number form/);
+    assert.match(prompt, /choose one numeric amount supported by the source/);
+    assert.match(prompt, /Preserve the other suggested amounts in the ingredient description along with any existing notes/);
+    assert.match(prompt, /4-5 mini cucumbers, sliced.*quantityValue 4.*quantityText "4".*sliced \(use 5 if you prefer\)/);
+    assert.match(prompt, /no numeric amount.*quantityValue null and quantityText empty.*Do not invent a numeric amount/);
+  }
+});
+
 test('accepts missing optional measurements and preserves repeated entries', () => {
   const data = recipe();
   data.ingredients = [{ name: 'Beans' }, { name: 'Beans', quantityText: 'a pinch', unit: '' }];
