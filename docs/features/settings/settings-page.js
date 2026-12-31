@@ -12,6 +12,18 @@
     { value: 'medium', label: 'Medium' },
     { value: 'large', label: 'Large' }
   ];
+  var refreshGeminiKeyStatusOnShow = null;
+
+  window.addEventListener('pageshow', function () {
+    if (refreshGeminiKeyStatusOnShow) {
+      refreshGeminiKeyStatusOnShow().catch(function (error) {
+        window.KaPUI.ShowAlert({
+          title: 'Gemini key status unavailable',
+          message: error && error.message ? error.message : 'Could not read the Gemini key storage status.'
+        });
+      });
+    }
+  });
 
   async function renderInto(container, hooks) {
     var section = document.createElement('section');
@@ -45,11 +57,228 @@
     body.className = 'settings-body';
     body.appendChild(buildThemeRow());
     body.appendChild(buildTextSizeRow());
+    if (isGeminiPreviewEnabled()) {
+      body.appendChild(await buildGeminiKeyRow());
+      body.appendChild(buildGeminiGuidance());
+    }
     body.appendChild(buildImportExportRow());
 
     section.appendChild(body);
 
     container.replaceChildren(section);
+  }
+
+  function isGeminiPreviewEnabled() {
+    var hostname = String(window.location && window.location.hostname || '').toLowerCase();
+    return window.KaPDB.isAiRecipeTest || hostname === 'kap-dev.ignyos.com';
+  }
+
+  async function buildGeminiKeyRow() {
+    var row = document.createElement('div');
+    row.className = 'settings-row settings-ai-key-row';
+
+    var info = document.createElement('div');
+    var label = document.createElement('span');
+    label.className = 'settings-row-label';
+    label.textContent = 'Gemini API key';
+    info.appendChild(label);
+    var status = document.createElement('p');
+    status.className = 'settings-ai-key-status';
+    info.appendChild(status);
+    row.appendChild(info);
+
+    var actions = document.createElement('div');
+    actions.className = 'settings-inline-actions';
+    var saveButton = makeKeyActionButton('Save encrypted key');
+    var unlockButton = makeKeyActionButton('Unlock saved key');
+    var removeButton = makeKeyActionButton('Remove saved key', 'settings-action-button settings-action-button--danger');
+    actions.appendChild(saveButton);
+    actions.appendChild(unlockButton);
+    actions.appendChild(removeButton);
+    row.appendChild(actions);
+
+    async function refreshStatus() {
+      var hasSaved = await window.KaPAiKeyVault.hasSavedKey();
+      var unlocked = window.KaPAiKeyVault.isUnlocked();
+      status.textContent = hasSaved
+        ? (window.KaPAiKeyVault.isSavedKeyUnlocked()
+          ? 'Saved key is unlocked for this tab.'
+          : (unlocked ? 'A one-session key is active; the saved key is locked.' : 'Saved key is locked.'))
+        : (unlocked ? 'A one-session key is active for this tab.' : 'No saved key.');
+      saveButton.textContent = hasSaved ? 'Replace saved key' : 'Save encrypted key';
+      unlockButton.textContent = unlocked ? 'Lock key' : 'Unlock saved key';
+      unlockButton.disabled = !hasSaved && !unlocked;
+      removeButton.hidden = !hasSaved;
+    }
+    refreshGeminiKeyStatusOnShow = refreshStatus;
+
+    saveButton.addEventListener('click', function () {
+      runKeyAction(saveButton, async function () {
+        var values = await showKeyForm('Save Gemini API key', 'The key will be encrypted in this browser using a password you choose. KAP does not store the password. Replacing a saved key overwrites it.', [
+          { name: 'apiKey', label: 'Gemini API key', type: 'password', autocomplete: 'off' },
+          { name: 'password', label: 'Storage password', type: 'password', autocomplete: 'new-password' },
+          { name: 'confirmation', label: 'Confirm storage password', type: 'password', autocomplete: 'new-password' }
+        ], 'Save encrypted key');
+        if (!values) return;
+        try {
+          if (!values.apiKey.trim()) throw new Error('Enter a Gemini API key.');
+          if (!values.password) throw new Error('Enter a password to protect the saved key.');
+          if (values.password !== values.confirmation) throw new Error('The passwords do not match. Try again.');
+          await window.KaPAiKeyVault.saveEncryptedKey(values.apiKey, values.password);
+          await refreshStatus();
+          await window.KaPUI.ShowAlert({
+            title: 'Gemini key saved',
+            message: 'The key is encrypted in this browser and is now unlocked for this tab. The password is not retained. If you forget it, remove the saved key and enter your API key again.'
+          });
+        } finally {
+          values.apiKey = '';
+          values.password = '';
+          values.confirmation = '';
+        }
+      });
+    });
+
+    unlockButton.addEventListener('click', function () {
+      runKeyAction(unlockButton, async function () {
+        if (window.KaPAiKeyVault.isUnlocked()) {
+          window.KaPAiKeyVault.lock();
+          await refreshStatus();
+          return;
+        }
+        var values = await showKeyForm('Unlock saved Gemini key', 'Enter the password used when you saved the key. KAP does not retain the password.', [
+          { name: 'password', label: 'Storage password', type: 'password', autocomplete: 'current-password' }
+        ], 'Unlock');
+        if (!values) return;
+        try {
+          await window.KaPAiKeyVault.unlock(values.password);
+          await refreshStatus();
+        } finally {
+          values.password = '';
+        }
+      });
+    });
+
+    removeButton.addEventListener('click', function () {
+      runKeyAction(removeButton, async function () {
+        var confirmed = await window.KaPUI.ShowConfirm({
+          title: 'Remove saved Gemini key?',
+          message: 'This removes the encrypted key and locks any key currently active in this tab. You can enter your API key again afterward.',
+          confirmLabel: 'Remove key',
+          isDanger: true
+        });
+        if (!confirmed) return;
+        await window.KaPAiKeyVault.removeSavedKey();
+        await refreshStatus();
+      });
+    });
+
+    await refreshStatus();
+    return row;
+  }
+
+  function makeKeyActionButton(text, className) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = className || 'settings-action-button';
+    button.textContent = text;
+    return button;
+  }
+
+  async function runKeyAction(button, action) {
+    button.disabled = true;
+    try {
+      await action();
+    } catch (error) {
+      await window.KaPUI.ShowAlert({
+        title: 'Gemini key action failed',
+        message: error && error.message ? error.message : 'Could not update the Gemini API key. Check browser storage and try again.'
+      });
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function showKeyForm(title, description, fields, confirmLabel) {
+    return new Promise(function (resolve) {
+      var overlay = document.getElementById('modal-template').content.firstElementChild.cloneNode(true);
+      var body = overlay.querySelector('.modal-body');
+      var confirm = overlay.querySelector('.modal-confirm-button');
+      var cancel = overlay.querySelector('.modal-cancel-button');
+      var inputs = {};
+      overlay.querySelector('.modal-title').textContent = title;
+      confirm.textContent = confirmLabel;
+      confirm.classList.add('modal-button--primary');
+      var message = document.createElement('p');
+      message.textContent = description;
+      body.appendChild(message);
+
+      fields.forEach(function (field) {
+        var label = document.createElement('label');
+        label.className = 'modal-field-label';
+        label.textContent = field.label;
+        var input = document.createElement('input');
+        input.className = 'modal-input';
+        input.type = field.type;
+        input.autocomplete = field.autocomplete;
+        input.required = true;
+        label.appendChild(input);
+        body.appendChild(label);
+        inputs[field.name] = input;
+      });
+
+      function close(value) {
+        document.removeEventListener('keydown', onKeyDown);
+        overlay.remove();
+        resolve(value);
+      }
+      function onKeyDown(event) {
+        if (event.key === 'Escape') close(null);
+      }
+      cancel.addEventListener('click', function () { close(null); });
+      confirm.addEventListener('click', function () {
+        if (!fields.every(function (field) { return inputs[field.name].reportValidity(); })) return;
+        var values = {};
+        fields.forEach(function (field) { values[field.name] = inputs[field.name].value; });
+        close(values);
+      });
+      document.addEventListener('keydown', onKeyDown);
+      document.body.appendChild(overlay);
+      inputs[fields[0].name].focus();
+    });
+  }
+
+  function buildGeminiGuidance() {
+    var section = document.createElement('section');
+    section.className = 'settings-ai-guidance';
+    var heading = document.createElement('h3');
+    heading.textContent = 'Gemini API setup and privacy';
+    section.appendChild(heading);
+
+    var setup = document.createElement('p');
+    setup.textContent = 'Create and manage your own Gemini API key in Google AI Studio, then save it encrypted here or enter it for one session when creating a recipe. Use a strong, unique storage password and keep your API key private.';
+    section.appendChild(setup);
+
+    var privacy = document.createElement('p');
+    privacy.textContent = 'KAP runs in your browser and sends your selected website URL or entire file, existing tag names, unit names and abbreviations, and your API key directly to Google for the request. Encryption protects an optional saved key at rest; when unlocked, the key is available to page scripts and the browser. This does not protect against malicious same-origin code, browser extensions, or a compromised device. Gemini usage is separate from the free KAP application. Google offers free and paid usage; availability, quotas, and charges depend on the model and current terms. Google terms distinguish data use by service tier: content submitted to unpaid services may be used to improve Google products and may be reviewed by people; paid-tier content is not used for product improvement under the published terms. Do not send sensitive information to unpaid services. Review Google terms and pricing before using the API.';
+    section.appendChild(privacy);
+
+    var links = document.createElement('ul');
+    [
+      { href: 'https://aistudio.google.com/apikey', text: 'Google AI Studio API key setup' },
+      { href: 'https://ai.google.dev/gemini-api/docs/pricing', text: 'Gemini API pricing and free-tier details' },
+      { href: 'https://ai.google.dev/gemini-api/terms', text: 'Gemini API terms and data-use details' }
+    ].forEach(function (item) {
+      var entry = document.createElement('li');
+      var link = document.createElement('a');
+      link.href = item.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = item.text;
+      entry.appendChild(link);
+      links.appendChild(entry);
+    });
+    section.appendChild(links);
+    return section;
   }
 
   function buildTextSizeRow() {

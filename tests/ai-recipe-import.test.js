@@ -26,6 +26,9 @@ const captureLabel = 'Offer diagnostic download (includes the source, tags, unit
 
 function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', waitForFetch = null, options = {}) {
   let nextId = 0;
+  let sessionKey = '';
+  const storedKey = options.storedKey || '';
+  const storagePassword = options.storagePassword || 'storage-password';
   const alerts = [];
   const saved = [];
   const requests = [];
@@ -77,6 +80,11 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
   }
   const document = {
     createElement: (tag) => new Element(tag),
+    createTextNode: (text) => {
+      const node = new Element('#text');
+      node.textContent = text;
+      return node;
+    },
     getElementById: () => ({ content: { firstElementChild: { cloneNode: overlay } } }),
     addEventListener() {},
     removeEventListener() {},
@@ -118,6 +126,22 @@ function harness(recipe, answers, retrieval = 'URL_RETRIEVAL_STATUS_SUCCESS', wa
   const window = {
     KaPStores: { STORE_NAMES: names },
     KaPIds: { NewId: () => 'id-' + (++nextId) },
+    KaPAiKeyVault: {
+      hasSavedKey: async () => !!storedKey,
+      isUnlocked: () => !!sessionKey,
+      getSessionKey: () => {
+        if (!sessionKey) throw new Error('No Gemini API key is unlocked.');
+        return sessionKey;
+      },
+      useOneSessionKey: async (key) => { sessionKey = key; },
+      unlock: async (password) => {
+        if (password !== storagePassword) {
+          throw new Error('Could not unlock the saved Gemini key. Check the password, or remove the saved key in Settings.');
+        }
+        sessionKey = storedKey;
+      },
+      lock: () => { sessionKey = ''; }
+    },
     KaPDB: {
       isAiRecipeTest: true,
       readAll: async (name) => name === names.UNIT_OF_MEASURES
@@ -488,4 +512,44 @@ test('the key is reused in memory for another request but is not written to reci
   assert.equal(state.requests.length, 2);
   assert.equal(state.requests[1].options.headers['x-goog-api-key'], 'test-key');
   assert.doesNotMatch(JSON.stringify(state.saved), /test-key/);
+});
+
+test('a locked saved key is unlocked with a password instead of asking for the API key', async () => {
+  const state = harness(draft(), [
+    { 'How would you like to continue?': 'unlock' },
+    { 'Storage password': 'storage-password' },
+    { 'Website URL': url },
+    {},
+    {}
+  ], undefined, null, { storedKey: 'saved-test-key' });
+  await state.window.KaPAiRecipeTest.start();
+  assert.equal(state.requests[0].options.headers['x-goog-api-key'], 'saved-test-key');
+  assert.equal(state.dialogs[0].parts['.modal-title'].textContent, 'Gemini API key');
+  assert.equal(state.dialogs[1].parts['.modal-title'].textContent, 'Unlock saved Gemini key');
+  assert.equal(state.dialogs[2].parts['.modal-title'].textContent, 'AI recipe test');
+});
+
+test('a locked saved key can be bypassed with a one-session key without replacing the saved key', async () => {
+  const state = harness(draft(), [
+    { 'How would you like to continue?': 'one-session' },
+    { ...sourceAnswers },
+    {},
+    {}
+  ], undefined, null, { storedKey: 'saved-test-key' });
+  await state.window.KaPAiRecipeTest.start();
+  assert.equal(state.requests[0].options.headers['x-goog-api-key'], 'test-key');
+  assert.equal(state.dialogs[1].parts['.modal-title'].textContent, 'AI recipe test');
+});
+
+test('failed saved-key unlock stops before sending a request and never displays a key', async () => {
+  const state = harness(draft(), [
+    { 'How would you like to continue?': 'unlock' },
+    { 'Storage password': 'wrong-password' }
+  ], undefined, null, { storedKey: 'saved-test-key' });
+  await state.window.KaPAiRecipeTest.start();
+  assert.equal(state.requests.length, 0);
+  assert.equal(state.saved.length, 0);
+  assert.equal(state.alerts.length, 1);
+  assert.match(state.alerts[0].message, /Check the password/);
+  assert.doesNotMatch(state.alerts[0].message, /saved-test-key|wrong-password/);
 });

@@ -12,9 +12,8 @@
     png: 'image/png', webp: 'image/webp', bmp: 'image/bmp'
   };
   var cancelled = {};
-  var sessionKey = '';
 
-  function dialog(title, description, fields, confirmLabel, onConfirm) {
+  function dialog(title, description, fields, confirmLabel, onConfirm, helpLink) {
     return new Promise(function (resolve) {
       var overlay = document.getElementById('modal-template').content.firstElementChild.cloneNode(true);
       var body = overlay.querySelector('.modal-body');
@@ -96,6 +95,18 @@
         labels[field.name] = label;
       });
 
+      if (helpLink) {
+        var help = document.createElement('p');
+        help.textContent = 'For key setup and privacy details, ';
+        var settingsLink = document.createElement('a');
+        settingsLink.href = '#kap/settings';
+        settingsLink.textContent = 'open Gemini API Settings';
+        settingsLink.addEventListener('click', function () { close(null); });
+        help.appendChild(settingsLink);
+        help.appendChild(document.createTextNode('.'));
+        body.appendChild(help);
+      }
+
       function updateVisibility() {
         fields.forEach(function (field) {
           if (field.whenSource) {
@@ -152,10 +163,70 @@
     });
   }
 
-  async function ask(title, description, fields, confirmLabel) {
-    var result = await dialog(title, description, fields, confirmLabel);
+  async function ask(title, description, fields, confirmLabel, helpLink) {
+    var result = await dialog(title, description, fields, confirmLabel, null, helpLink);
     if (!result) throw cancelled;
     return result;
+  }
+
+  function getSourceFields(includeKey) {
+    var fields = [];
+    if (includeKey) {
+      fields.push({ name: 'key', label: 'Gemini API key', type: 'password', required: true });
+    }
+    fields.push(
+      { name: 'model', label: 'Model ID', value: 'gemini-3.5-flash-lite', required: true },
+      { name: 'source', label: 'Source', options: [
+        { value: 'url', label: 'Website URL' }, { value: 'file', label: 'Local file' }
+      ] },
+      { name: 'url', label: 'Website URL', type: 'url', whenSource: 'url' },
+      { name: 'file', label: 'File', type: 'file', accept: '.txt,.pdf,.jpg,.jpeg,.png,.webp,.bmp', whenSource: 'file' },
+      { name: 'capture', label: 'Offer diagnostic download (includes the source, tags, units, and response; API key header is excluded)', type: 'checkbox' }
+    );
+    return fields;
+  }
+
+  async function getSourceInput() {
+    var vault = window.KaPAiKeyVault;
+    var title = isLocalTest ? 'AI recipe test' : 'Create with AI';
+    var description = 'Use an original or authorized source. Your browser sends the website URL or entire file, existing tag names, and existing unit names and abbreviations directly to Google. Google terms and charges may apply.';
+    if (vault.isUnlocked()) {
+      var unlockedSource = await ask(title, description, getSourceFields(false), 'Send to Google');
+      unlockedSource.key = vault.getSessionKey();
+      return unlockedSource;
+    }
+
+    if (await vault.hasSavedKey()) {
+      var choice = await ask('Gemini API key', 'Unlock your saved key or enter a key for this session only. The password is not stored.', [
+        {
+          name: 'method',
+          label: 'How would you like to continue?',
+          cards: true,
+          options: [
+            { value: 'unlock', label: 'Unlock saved key', description: 'Use the key encrypted in this browser.' },
+            { value: 'one-session', label: 'Use a one-session key', description: 'Enter a key that will not be saved.' }
+          ]
+        }
+      ], 'Continue', true);
+      if (choice.method === 'unlock') {
+        var password = await ask('Unlock saved Gemini key', 'Enter the password used when you saved this key. KAP does not retain the password.', [
+          { name: 'password', label: 'Storage password', type: 'password', required: true }
+        ], 'Unlock', true);
+        await vault.unlock(password.password);
+        var savedSource = await ask(title, description, getSourceFields(false), 'Send to Google');
+        savedSource.key = vault.getSessionKey();
+        return savedSource;
+      }
+      var oneSessionSource = await ask(title, description + ' The key remains in this tab memory until you lock it or close the tab; it is not saved.', getSourceFields(true), 'Send to Google', true);
+      oneSessionSource.key = oneSessionSource.key.trim();
+      await vault.useOneSessionKey(oneSessionSource.key);
+      return oneSessionSource;
+    }
+
+    var firstSource = await ask(title, description + ' The key remains in this tab memory until you lock it or close the tab; it is not saved.', getSourceFields(true), 'Send to Google', true);
+    firstSource.key = firstSource.key.trim();
+    await vault.useOneSessionKey(firstSource.key);
+    return firstSource;
   }
 
   function showProcessing() {
@@ -566,21 +637,9 @@
   async function start() {
     var input;
     try {
-      var source = await ask(isLocalTest ? 'AI recipe test' : 'Create with AI', 'Use an original or authorized source. Your browser sends the website URL or entire file, existing tag names, and existing unit names and abbreviations directly to Google. Google terms and charges may apply. The key stays in this tab\'s memory until the page reloads or the tab closes; it is not saved.', [
-        { name: 'key', label: 'Gemini API key', type: 'password', value: sessionKey, required: true },
-        { name: 'model', label: 'Model ID', value: 'gemini-3.5-flash-lite', required: true },
-        { name: 'source', label: 'Source', options: [
-          { value: 'url', label: 'Website URL' }, { value: 'file', label: 'Local file' }
-        ] },
-        { name: 'url', label: 'Website URL', type: 'url', whenSource: 'url' },
-        { name: 'file', label: 'File', type: 'file', accept: '.txt,.pdf,.jpg,.jpeg,.png,.webp,.bmp', whenSource: 'file' },
-        { name: 'capture', label: 'Offer diagnostic download (includes the source, tags, units, and response; API key header is excluded)', type: 'checkbox' }
-      ], 'Send to Google');
-      input = source;
-      input.key = input.key.trim();
+      input = await getSourceInput();
       input.model = input.model.trim();
-      if (!input.key || !/^[a-zA-Z0-9._-]+$/.test(input.model)) throw new Error('Enter a key and a valid model ID.');
-      sessionKey = input.key;
+      if (!/^[a-zA-Z0-9._-]+$/.test(input.model)) throw new Error('Enter a valid model ID.');
       var expected = {};
       var processing = showProcessing();
       var extracted;
@@ -618,6 +677,8 @@
         message = message.split(input.key).join('[redacted]').split(encodeURIComponent(input.key)).join('[redacted]');
       }
       await window.KaPUI.ShowAlert({ title: 'AI recipe test failed', message: message });
+    } finally {
+      if (input) input.key = '';
     }
   }
 

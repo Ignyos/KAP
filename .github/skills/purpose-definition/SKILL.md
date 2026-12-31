@@ -1,7 +1,8 @@
 ---
+name: purpose-definition
 description: "Use when defining what the application is for without speculation, then convert confirmed answers into requirements-ready language."
+disable-model-invocation: true
 ---
-
 # Purpose Definition Prompt
 
 Help define what this application is for.

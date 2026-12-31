@@ -51,7 +51,9 @@ test('AI assets bypass older cached versions and load the current database save 
   const files = [
     { file: 'data/db.js', legacy: ['2026-12-14-ai-import-2'] },
     { file: 'features/recipes/recipe-extraction.js', legacy: ['2026-12-23-ai-production-1', '2026-12-31-ai-import-3'] },
-    { file: 'features/recipes/ai-recipe-test.js', legacy: ['2026-12-23-ai-production-1'] }
+    { file: 'features/recipes/ai-key-vault.js', legacy: ['2026-12-31-ai-key-vault-1'] },
+    { file: 'features/recipes/ai-recipe-test.js', legacy: ['2026-12-23-ai-production-1', '2026-12-31-ai-import-3', '2026-12-31-ai-key-settings-1'] },
+    { file: 'features/settings/settings-page.js', legacy: ['2026-12-07-20-42', '2026-12-31-ai-key-settings-1', '2026-12-31-ai-key-settings-2'] }
   ];
   const legacyUrls = new Set(files.flatMap(({ file, legacy }) => legacy.map(version => `${origin}/${file}?v=${version}`)));
   const listeners = {};

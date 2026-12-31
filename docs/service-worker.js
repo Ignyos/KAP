@@ -1,4 +1,4 @@
-var CACHE_NAME = 'kap-app-v2026-12-07-16-04-whats-new-scroll';
+var CACHE_NAME = 'kap-app-v2026-12-31-ai-key-settings-3';
 var APP_SHELL = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ var APP_SHELL = [
   './features/templates/templates-service.js',
   './features/templates/templates-page.js',
   './features/settings/settings-page.js',
+  './features/recipes/ai-key-vault.js',
   './features/main/main-page.js',
   './features/whats-new/whats-new.js'
 ];
