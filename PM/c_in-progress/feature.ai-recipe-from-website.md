@@ -92,6 +92,7 @@ The native Gemini workflow is available on the approved developer host, `kap-dev
 - Automated checks use synthetic responses and a mocked provider, not a live Gemini request. The user has also tested a PDF through the development UI; PNG and website tests of the revised unit-matching request are planned.
 - The native Gemini workflow was added to the developer-host entry point behind `kap-dev.ignyos.com` while keeping the localhost test database isolated. The implementation also separates normal AI recipe imports from test-only database writes. Validation: 30 focused AI recipe tests pass.
 - In an authorized website test, the user noted that a generic sub-recipe name could be more descriptive and that entering "To Taste" for a missing quantity stopped the import. The user requested confirmation and an option to add a non-specific amount as an ingredient note, with correction or skipping available.
+- In a follow-up test, the user reported that quantity recovery worked, but saving failed because `window.KaPDB.saveAiRecipeImport` was unavailable. An older database script without that API used the same cached URL as the current script; the database and changed AI assets now have new URLs. A simulated stale-cache regression passes; a live save retest is pending.
 
 ## Proposed Response Contract
 Pending confirmation, use the following ID-free shape. The values illustrate types, not a recipe to import.
