@@ -32,6 +32,8 @@ test('prompt includes inputs, contract, and source-only extraction instructions'
   assert.match(prompt, /parentIngredientIndex/);
   assert.match(prompt, /Do not assume a sub-recipe has the same author/);
   assert.match(prompt, /include its preparation steps in its instructions array/);
+  assert.match(prompt, /Preserve meaningful sub-recipe names/);
+  assert.match(prompt, /generic sub-recipe name.*ingredients or other source context; do not invent details/);
   const filePrompt = buildPrompt(null, ['Dinner']);
   assert.match(filePrompt, /supplied file/);
   assert.doesNotMatch(filePrompt, /Recipe URL:/);
@@ -44,6 +46,17 @@ test('unit-matching prompt includes unit names and guidance without changing the
   assert.match(prompt, /Do not convert quantities or guess a match/);
   assert.match(prompt, /Keep an unmatched source unit as written/);
   assert.doesNotMatch(buildPrompt(url, []), /Existing units:/);
+});
+
+test('prompt requests supported quantities and preserves source alternatives and notes', () => {
+  for (const source of [url, null]) {
+    const prompt = buildPrompt(source, []);
+    assert.match(prompt, /quantityText must be a single matching number in decimal, fraction, or mixed-number form/);
+    assert.match(prompt, /choose one numeric amount supported by the source/);
+    assert.match(prompt, /Preserve the other suggested amounts in the ingredient description along with any existing notes/);
+    assert.match(prompt, /4-5 mini cucumbers, sliced.*quantityValue 4.*quantityText "4".*sliced \(use 5 if you prefer\)/);
+    assert.match(prompt, /no numeric amount.*quantityValue null and quantityText empty.*Do not invent a numeric amount/);
+  }
 });
 
 test('accepts missing optional measurements and preserves repeated entries', () => {
