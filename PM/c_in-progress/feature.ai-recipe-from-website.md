@@ -7,7 +7,7 @@ Production deployment date: Pending deployment
 - The native Gemini workflow is a working development preview. Settings now supports one-session keys and optional password-encrypted key storage in IndexedDB, with unlock, lock, replacement, removal, and setup/privacy guidance. The shared entry point and external-AI workflow remain outstanding.
 - Saved keys use AES-GCM-256 with a PBKDF2-SHA-256 password-derived key and a random salt and IV. The password is not retained; the encrypted key is kept in a separate IndexedDB database. These implementation details do not replace the still-open client-side key security assessment.
 - Model selection, Gemini access from the production origin, and the client-side key security assessment remain open.
-- Commit `b919022` updates the quantity prompt to request a valid source-supported amount and preserve other alternatives in the ingredient description. The focused automated tests pass; this change has not been live-tested or merged into `dev`.
+- Commit `b919022` updates the quantity prompt to request a valid source-supported amount and preserve other alternatives in the ingredient description. In live tests with an authorized source, "Salt and pepper to taste" imported as the ingredient "Salt and pepper" with "to taste" in its note, and "4-5 mini cucumbers, sliced" imported with quantity `4` and note "sliced (use 5 if you prefer)." The change has not been merged into `dev`.
 
 ## Purpose
 Allow users to save a recipe from a website or file for personal use, using AI to extract the recipe details and retaining the source URL when provided.
@@ -77,7 +77,7 @@ Allow users to save a recipe from a website or file for personal use, using AI t
 
 ## Development Direction
 1. Build the shared AI entry point and external-AI draft workflow.
-2. Live-test the committed quantity prompt with an authorized source; continue any other planned source testing.
+2. Seek approval to merge the live-tested quantity-prompt change into `dev`. Continue any other planned source testing.
 3. Select a model using the documented criteria.
 4. Before production, verify Gemini access from the production origin and assess client-side key security.
 
@@ -102,6 +102,7 @@ The native Gemini workflow is available on the approved developer host, `kap-dev
 - In an authorized website test, the user noted that a generic sub-recipe name could be more descriptive and that entering "To Taste" for a missing quantity stopped the import. The user requested confirmation and an option to add a non-specific amount as an ingredient note, with correction or skipping available.
 - In a follow-up test, the user reported that quantity recovery worked, but saving failed because `window.KaPDB.saveAiRecipeImport` was unavailable. An older database script without that API used the same cached URL as the current script; the database and changed AI assets now have new URLs. A simulated stale-cache regression passes, and the user confirmed that a later import saved.
 - The user observed that the saved AI extraction could include unsupported quantity notation such as a range. The user requested that the prompt choose a valid amount and retain the source's suggested alternatives in the ingredient note.
+- In live tests using an authorized source, "Salt and pepper to taste" imported as the ingredient "Salt and pepper" with "to taste" in its note; "4-5 mini cucumbers, sliced" imported with quantity `4` and note "sliced (use 5 if you prefer)." These checks exercised both nonnumeric wording and a numeric range; no live Gemini request is part of the automated checks.
 
 ## Development-Preview Response Contract
 The native Gemini development preview currently uses the following ID-free shape. Final acceptance for production and reuse by the external-AI workflow remain pending. The values illustrate types, not a recipe to import.
