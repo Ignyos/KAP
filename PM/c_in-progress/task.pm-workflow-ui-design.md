@@ -10,8 +10,17 @@ Explore a lightweight UI to replace the current command-line PM workflow and red
 - Sketch task selection and status changes, showing the selected task, what will change, and what requires approval.
 - Review the existing [PM workflow](../../pm-workflow.ps1) when considering the design.
 
+## Confirmed Direction
+- Host the UI in VS Code.
+- Cover task selection and status changes, working-branch setup, change review and commit, PR promotion, dev publishing, and production release with post-release cleanup.
+- Keep this work at the design stage. The implementation and reuse approach for the existing PowerShell workflow remain undecided.
+- Before each side effect, show the selected task and the exact effects, then require a separate explicit approval. On failure, identify what completed, what did not, and the safe next step; do not silently retry or roll back.
+
+## Initial Interaction Sketch
+- Show the current branch and whether the working tree is clean or dirty, alongside a task selector showing each task's status, working branch, and deployment date.
+- Present only actions available for the current repository state. For a status change, show the selected task, current and destination statuses, and the file/link changes before asking for approval.
+- For multi-step actions, preview each consequential step and ask for approval separately. Keep progress, warnings, and failures visible, including any follow-up left incomplete.
+- Do not show a task as deployed or Done until successful production deployment has been confirmed and its date recorded.
+
 ## Open Questions
-- Where should the UI run: a local browser, a desktop app, VS Code, or elsewhere?
-- Which workflow actions should the UI cover?
-- What existing workflow logic can be reused?
-- How should the UI present confirmations and errors?
+- How should the UI reuse or invoke existing PM workflow logic? This remains deferred until the design is reviewed.
