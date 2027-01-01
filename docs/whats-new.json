@@ -4,5 +4,6 @@
     "type": "new-feature",
     "title": "Improved item editing",
     "message": "Edit quantities, units, and shared prices for pantry and grocery items."
-  }
+  },
+  {"id":"20270101163259","type":"new-feature","title":"Recipe Importing","message":"You can now use AI to import recipes from a web site, uploaded file, or picture."}
 ]
